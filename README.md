@@ -2,7 +2,7 @@
 
 An unofficial Windows desktop smart-home dashboard and Android TV / Chromecast controller built with Electron, TypeScript, and Material 3 design tokens.
 
-![Home Cast Desktop Screenshot](docs/screenshot.jpg)
+![Home Cast Desktop Screenshot](docs/screenshot.png)
 
 > **Disclaimer:** This is an independent, unofficial open-source project and is not affiliated with, endorsed by, or sponsored by Google LLC. Google Home, Chromecast, and Android TV are trademarks of Google LLC.
 

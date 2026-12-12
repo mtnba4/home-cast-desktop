@@ -113,20 +113,21 @@ function openGoogleHomeWebBridge(): void {
 function createMainWindow(): void {
   const initialTheme = store.getState().theme;
   const tb = getTitleBarColors(initialTheme);
+  const isCapture = process.argv.some((a) => a.startsWith("--capture="));
   const wa = screen.getPrimaryDisplay().workArea;
-  const width = Math.min(1220, wa.width - 40);
-  const height = Math.min(760, wa.height - 40);
+  const width = isCapture ? 1440 : Math.min(1220, wa.width - 40);
+  const height = isCapture ? 860 : Math.min(760, wa.height - 40);
   const x = Math.round(wa.x + (wa.width - width) / 2);
   const y = Math.round(wa.y + (wa.height - height) / 2);
 
   mainWindow = new BrowserWindow({
-    x,
-    y,
+    x: isCapture ? 0 : x,
+    y: isCapture ? 0 : y,
     width,
     height,
     minWidth: 900,
     minHeight: 580,
-    show: true,
+    show: !isCapture,
     autoHideMenuBar: true,
     title: "Home Cast",
     icon: path.join(__dirname, "../assets/icon.png"),
@@ -136,6 +137,7 @@ function createMainWindow(): void {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false,
+      offscreen: isCapture,
     },
   });
 
@@ -168,11 +170,11 @@ function createMainWindow(): void {
   });
 
   void mainWindow.loadFile(path.join(__dirname, "../renderer/index.html"));
-  bringToFront();
+  if (!isCapture) bringToFront();
 
   if (process.argv.includes("--smoke-exit")) {
     mainWindow.webContents.once("did-finish-load", async () => {
-      await new Promise((r) => setTimeout(r, 800));
+      await new Promise((r) => setTimeout(r, isCapture ? 1800 : 800));
       const appLen = await mainWindow!.webContents.executeJavaScript(
         'document.getElementById("app")?.innerHTML?.length ?? 0',
       );
