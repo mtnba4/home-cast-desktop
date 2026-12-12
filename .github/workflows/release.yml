@@ -1,0 +1,70 @@
+name: Release Windows Desktop App
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck and self-tests
+        run: |
+          npm run typecheck
+          npm test
+
+      - name: Build Windows Setup and Portable EXEs
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+        run: npm run dist:win
+
+      - name: Generate SHA256 checksums
+        shell: pwsh
+        run: |
+          Get-ChildItem release/*.exe | ForEach-Object {
+            $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+            "$hash  $($_.Name)"
+          } | Set-Content release/SHA256SUMS.txt
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "Home Cast Desktop ${{ github.ref_name }}"
+          generate_release_notes: true
+          body: |
+            ## Home Cast Desktop ${{ github.ref_name }}
+
+            An unofficial Windows desktop smart-home dashboard and Android TV / Chromecast controller.
+
+            ### Downloads
+            - **Setup Installer (`Home-Cast-Desktop-*-Setup.exe`)** — Standard Windows installer with Start Menu & Desktop shortcuts
+            - **Portable (`Home-Cast-Desktop-*-Portable.exe`)** — Standalone single `.exe`, no installation required
+            - **Source code (`zip` / `tar.gz`)** — Attached automatically below
+
+            ### Highlights
+            - LAN mDNS (`_googlecast._tcp.local`) discovery & native CastV2 TLS (`port 8009`) playback/volume controls
+            - Android TV Remote Protocol v2 (`ports 6466/6467`) with PC keyboard navigation, direct typing, Mouse Trackpad, and Gamepad Mode
+            - Live TV Google Assistant microphone streaming (`RemoteVoiceBegin` / `RemoteVoicePayload` PCM16)
+            - Cast URLs, local PC media files (`206 Partial Content`), and low-latency Desktop Screen Mirroring (VP8 WebM & MJPEG)
+            - Material 3 Dark/Light dashboard, Favorites, Automations, Ask Home voice/text assistant, and Cloud Web bridge
+
+            > **Windows SmartScreen note:** These binaries are unsigned. If Windows SmartScreen appears on first launch, click **More info** → **Run anyway** (or build from source with `npm install && npm start`).
+          files: |
+            release/*.exe
+            release/SHA256SUMS.txt

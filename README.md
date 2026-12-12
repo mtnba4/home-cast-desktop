@@ -23,7 +23,13 @@ An unofficial Windows desktop smart-home dashboard and Android TV / Chromecast c
 - **Node.js 20+**
 - Android TV / Chromecast device on the same local network (for live LAN features)
 
-## Quick Start
+## Download (Windows)
+
+Grab the latest **`Setup.exe`** or **`Portable.exe`** from the [GitHub Releases](https://github.com/mtnba4/home-cast-desktop/releases) page.
+
+> **Windows SmartScreen:** Releases are unsigned. If SmartScreen appears on first launch, click **More info** → **Run anyway**, or build from source below.
+
+## Quick Start (From Source)
 
 ```bash
 git clone https://github.com/mtnba4/home-cast-desktop.git
@@ -40,6 +46,7 @@ Or double-click `Launch Google Home.bat` after installing dependencies.
 - `npm start` — Build and launch the Electron desktop app
 - `npm run typecheck` — Run TypeScript type checking (`tsc --noEmit`)
 - `npm test` — Run the built-in self-test suite (CastV2 protobufs, mDNS parser, Android TV protocol, HTTP 206 streaming, Assistant intents)
+- `npm run dist:win` — Package Windows x64 Setup and Portable `.exe` installers into `release/`
 
 ## License
 

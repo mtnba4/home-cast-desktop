@@ -1,17 +1,59 @@
 {
   "name": "home-cast-desktop",
   "version": "1.0.0",
+  "author": "mtnba4",
   "description": "Unofficial desktop smart-home dashboard and Android TV / Chromecast controller",
   "main": "dist/main/main.js",
   "scripts": {
     "build": "node scripts/build.mjs",
     "start": "npm run build && electron .",
     "test": "npm run build && node dist/test/selftest.js",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "dist:win": "npm run build && electron-builder --win --x64 --publish never"
+  },
+  "build": {
+    "appId": "com.mtnba4.homecastdesktop",
+    "productName": "Home Cast Desktop",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "!dist/test/**/*",
+      "package.json"
+    ],
+    "win": {
+      "icon": "assets/icon.png",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "artifactName": "Home-Cast-Desktop-${version}-Setup.${ext}"
+    },
+    "portable": {
+      "artifactName": "Home-Cast-Desktop-${version}-Portable.${ext}"
+    }
   },
   "devDependencies": {
     "@types/node": "^22.13.0",
     "electron": "^35.0.0",
+    "electron-builder": "^26.18.0",
     "esbuild": "^0.25.0",
     "typescript": "^5.8.2"
   },
