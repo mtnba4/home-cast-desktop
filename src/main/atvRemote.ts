@@ -135,22 +135,33 @@ function wrapDelimitedRemoteField(fieldNo: number, inner: Buffer): Buffer {
   return Buffer.concat([encodePbVarint(msg.length), msg]);
 }
 
-/** Encode RemoteVoiceBegin (RemoteMessage field 30) with session_id (field 1). */
+/**
+ * Encode RemoteVoiceBegin (RemoteMessage field 30) matching Google Home 4.42 (Lawwg;):
+ *   field 1  (0x08): session_id
+ *   field 10 (0x50): sample_rate (8000 Hz)
+ *   field 11 (0x58): channel_config (16 = AudioFormat.CHANNEL_IN_MONO)
+ *   field 12 (0x60): audio_format (2 = AudioFormat.ENCODING_PCM_16BIT)
+ */
 export function encodeRemoteVoiceBegin(sessionId: number): Buffer {
-  const inner = Buffer.concat([Buffer.from([0x08]), encodePbVarint(sessionId)]);
-  return wrapDelimitedRemoteField(30, inner);
-}
-
-/** Encode RemoteVoicePayload (RemoteMessage field 31) with session_id (1) and 8kHz 16-bit mono PCM bytes (2). */
-export function encodeRemoteVoicePayload(sessionId: number, pcmSamples: Buffer): Buffer {
   const inner = Buffer.concat([
     Buffer.from([0x08]),
     encodePbVarint(sessionId),
-    Buffer.from([0x12]),
-    encodePbVarint(pcmSamples.length),
-    pcmSamples,
+    Buffer.from([0x50]),
+    encodePbVarint(8000),
+    Buffer.from([0x58]),
+    encodePbVarint(16),
+    Buffer.from([0x60]),
+    encodePbVarint(2),
   ]);
-  return wrapDelimitedRemoteField(31, inner);
+  return wrapDelimitedRemoteField(30, inner);
+}
+
+/**
+ * Encode RemoteVoicePayload (RemoteMessage field 31) matching Google Home 4.42 (Lawvg;):
+ *   field 31 is a direct `bytes` field (wire type 2) carrying raw 8kHz 16-bit LE mono PCM.
+ */
+export function encodeRemoteVoicePayload(_sessionId: number, pcmSamples: Buffer): Buffer {
+  return wrapDelimitedRemoteField(31, pcmSamples);
 }
 
 /** Encode RemoteVoiceEnd (RemoteMessage field 32) with session_id (field 1). */
@@ -216,9 +227,9 @@ interface CertPair {
   cert: string;
 }
 
-// Android TV remote service drops voice payloads smaller than 8 KiB (verified in androidtvremote2)
-export const VOICE_CHUNK_MIN_BYTES = 8 * 1024;
-export const VOICE_CHUNK_MAX_BYTES = 20 * 1024;
+// Google Home 4.42 (Lawuc.a) streams 1600-byte (100ms @ 8kHz 16-bit mono) PCM frames
+export const VOICE_CHUNK_MIN_BYTES = 1600;
+export const VOICE_CHUNK_MAX_BYTES = 8 * 1024;
 
 interface SessionEntry {
   socket?: tls.TLSSocket;

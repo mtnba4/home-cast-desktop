@@ -62,6 +62,8 @@ const heldKeyboardKeys = new Set<string>();
 let tvVoiceActiveHost: string | null = null;
 let tvVoiceStream: MediaStream | null = null;
 let tvVoiceAudioCtx: AudioContext | null = null;
+let tvVoiceSource: MediaStreamAudioSourceNode | null = null;
+let tvVoiceProc: ScriptProcessorNode | null = null;
 let tvVoiceAutoStop: number | null = null;
 
 function downsampleTo8kInt16(input: Float32Array, inputSampleRate: number): Uint8Array {
@@ -69,8 +71,12 @@ function downsampleTo8kInt16(input: Float32Array, inputSampleRate: number): Uint
   const outLen = Math.max(1, Math.floor(input.length / ratio));
   const out = new Int16Array(outLen);
   for (let i = 0; i < outLen; i++) {
-    const idx = Math.min(input.length - 1, Math.floor(i * ratio));
-    const boosted = Math.max(-1, Math.min(1, input[idx]! * 2.0));
+    const start = Math.floor(i * ratio);
+    const end = Math.min(input.length, Math.max(start + 1, Math.floor((i + 1) * ratio)));
+    let sum = 0;
+    for (let j = start; j < end; j++) sum += input[j]!;
+    const avg = sum / (end - start);
+    const boosted = Math.max(-1, Math.min(1, avg * 1.8));
     out[i] = boosted < 0 ? Math.round(boosted * 0x8000) : Math.round(boosted * 0x7fff);
   }
   return new Uint8Array(out.buffer);
@@ -80,6 +86,19 @@ async function stopTvVoiceStreaming(): Promise<void> {
   if (tvVoiceAutoStop !== null) {
     clearTimeout(tvVoiceAutoStop);
     tvVoiceAutoStop = null;
+  }
+  if (tvVoiceProc) {
+    try {
+      tvVoiceProc.onaudioprocess = null;
+      tvVoiceProc.disconnect();
+    } catch {}
+    tvVoiceProc = null;
+  }
+  if (tvVoiceSource) {
+    try {
+      tvVoiceSource.disconnect();
+    } catch {}
+    tvVoiceSource = null;
   }
   if (tvVoiceAudioCtx) {
     try {
@@ -105,19 +124,14 @@ async function startTvVoiceStreaming(host: string): Promise<void> {
     await stopTvVoiceStreaming();
     return;
   }
-  lastKeyFeedback = "Opening Google Assistant on TV…";
+  lastKeyFeedback = "Opening PC microphone…";
   render();
 
-  const started = await window.googleHome.atvVoiceStart(host);
-  if (!started.ok) {
-    lastKeyFeedback = started.message;
-    atvStatuses.set(host, { host, status: "connected", message: started.message });
-    render();
-    return;
-  }
-
+  // Warm up the PC mic BEFORE triggering KEYCODE_SEARCH so we don't miss the first second of speech
+  let stream: MediaStream;
+  let ctx: AudioContext;
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({
+    stream = await navigator.mediaDevices.getUserMedia({
       audio: {
         echoCancellation: true,
         noiseSuppression: true,
@@ -126,14 +140,39 @@ async function startTvVoiceStreaming(host: string): Promise<void> {
       },
       video: false,
     });
-    const ctx = new AudioContext();
+    ctx = new AudioContext();
     await ctx.resume();
+  } catch (err) {
+    lastKeyFeedback = `Mic access failed: ${err instanceof Error ? err.message : String(err)}`;
+    render();
+    return;
+  }
+
+  lastKeyFeedback = "Opening Google Assistant on TV…";
+  render();
+
+  const started = await window.googleHome.atvVoiceStart(host);
+  if (!started.ok) {
+    for (const t of stream.getTracks()) t.stop();
+    try {
+      await ctx.close();
+    } catch {}
+    lastKeyFeedback = started.message;
+    atvStatuses.set(host, { host, status: "connected", message: started.message });
+    render();
+    return;
+  }
+
+  try {
     const source = ctx.createMediaStreamSource(stream);
     const proc = ctx.createScriptProcessor(4096, 1, 1);
 
+    // Keep strong module-level refs so Chromium/V8 never GCs ScriptProcessorNode mid-stream
     tvVoiceActiveHost = host;
     tvVoiceStream = stream;
     tvVoiceAudioCtx = ctx;
+    tvVoiceSource = source;
+    tvVoiceProc = proc;
     let totalBytesSent = 0;
     lastKeyFeedback = "🎙 Speak now — streaming 8kHz PCM to TV…";
     render();
@@ -165,7 +204,7 @@ async function startTvVoiceStreaming(host: string): Promise<void> {
       void stopTvVoiceStreaming();
     }, 6500);
   } catch (err) {
-    await window.googleHome.atvVoiceStop(host);
+    await stopTvVoiceStreaming();
     lastKeyFeedback = `Mic capture failed: ${err instanceof Error ? err.message : String(err)}`;
     render();
   }

@@ -139,7 +139,7 @@ assert.deepEqual(readDelimitedVarint(Buffer.from([0x96, 0x01, 0x00])), {
 });
 const vb = encodeRemoteVoiceBegin(42);
 assert.equal(extractVoiceBeginSessionId(vb), 42);
-assert.ok(encodeRemoteVoicePayload(42, Buffer.from([1, 2, 3, 4])).length > 8);
+assert.ok(encodeRemoteVoicePayload(42, Buffer.from([1, 2, 3, 4])).length >= 8);
 assert.ok(encodeRemoteVoiceEnd(42).length > 4);
 
 async function testMediaServer(): Promise<void> {
