@@ -1,0 +1,1234 @@
+:root {
+  --bg: #131314;
+  --surface: #1f1f1f;
+  --surface-elevated: #2d2f33;
+  --surface-high: #303030;
+  --text-primary: #e3e3e3;
+  --text-secondary: #9aa0a6;
+  --outline: #3c4043;
+  --active-container: #404658;
+  --active-accent: #b0c5ff;
+  --on-active: #d9e2ff;
+  --lighting-container: #50462a;
+  --lighting-fill: #745b00;
+  --lighting-accent: #f1c100;
+  --on-lighting: #ffe082;
+  --heating-container: #5d4035;
+  --heating-accent: #ff8b5b;
+  --on-heating: #ffdbcd;
+  --cooling-container: #3a4857;
+  --cooling-accent: #94ccff;
+  --on-cooling: #cce5ff;
+  --eco-container: #324b4a;
+  --eco-accent: #cce8e6;
+  --caution-container: #58432c;
+  --caution-accent: #ffdcb8;
+  --cast-container: #5a3f49;
+  --cast-accent: #ffd9e5;
+  --radius-tile: 26px;
+  --radius-pill: 999px;
+}
+
+* {
+  box-sizing: border-box;
+  user-select: none;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text-primary);
+  color-scheme: dark;
+  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+  overflow: hidden;
+}
+
+body[data-theme="light"] {
+  color-scheme: light;
+}
+
+::selection {
+  background: var(--active-container);
+  color: var(--on-active);
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--active-accent);
+  outline-offset: 2px;
+}
+
+.dial-temp,
+.tile-meta,
+.slider-label,
+.room-count {
+  font-variant-numeric: tabular-nums;
+}
+
+#app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+
+/* Top App Bar */
+.titlebar {
+  height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 20px;
+  border-bottom: 1px solid color-mix(in srgb, var(--outline) 45%, transparent);
+  background: var(--bg);
+  flex-shrink: 0;
+}
+
+.titlebar-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+  font-size: 14px;
+  letter-spacing: 0.1px;
+}
+
+.titlebar-brand img {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+}
+
+.titlebar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  -webkit-app-region: no-drag;
+}
+
+/* Main Workspace Layout */
+.workspace {
+  display: grid;
+  grid-template-columns: 220px 1fr auto;
+  flex: 1;
+  min-height: 0;
+}
+
+/* Google Home Material 3 Navigation Rail */
+.nav-rail {
+  padding: 16px 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  border-right: 1px solid color-mix(in srgb, var(--outline) 45%, transparent);
+  background: var(--bg);
+}
+
+.nav-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 16px;
+  border-radius: var(--radius-pill);
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
+  text-align: left;
+}
+
+.nav-item:hover {
+  background: var(--surface);
+  color: var(--text-primary);
+}
+
+.nav-item.active {
+  background: var(--active-container);
+  color: var(--on-active);
+  font-weight: 600;
+}
+
+.nav-item svg,
+.space-chip svg,
+.tile-icon-btn svg,
+.mini-round-btn svg,
+.icon-svg {
+  width: 22px;
+  height: 22px;
+  fill: currentColor;
+  flex-shrink: 0;
+}
+
+.mini-round-btn svg {
+  width: 15px;
+  height: 15px;
+}
+
+.nav-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 20px;
+  background: var(--surface);
+}
+
+.lan-status-line {
+  font-size: 12px;
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.lan-status-line svg {
+  width: 15px;
+  height: 15px;
+  fill: currentColor;
+  flex-shrink: 0;
+}
+
+/* Center Scrollable Content */
+.main-content {
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--outline) transparent;
+  padding: 24px 28px 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.hero-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.home-title-group h1 {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: -0.3px;
+}
+
+.home-subtitle {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.toolbar-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.search-input {
+  background: var(--surface);
+  border: 1px solid var(--outline);
+  color: var(--text-primary);
+  padding: 9px 14px;
+  border-radius: var(--radius-pill);
+  font-size: 13px;
+  width: 210px;
+}
+
+.search-input:focus {
+  border-color: var(--active-accent);
+}
+
+.pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 15px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--outline);
+  background: var(--surface);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 130ms ease, border-color 130ms ease, transform 90ms ease;
+}
+
+.pill-btn:hover {
+  background: var(--surface-elevated);
+}
+
+.pill-btn:active {
+  transform: scale(0.98);
+}
+
+.pill-btn.primary {
+  background: var(--active-container);
+  color: var(--on-active);
+  border-color: transparent;
+}
+
+.pill-btn svg {
+  width: 17px;
+  height: 17px;
+  fill: currentColor;
+}
+
+/* Category Space Chips (Google Home 4.x single-row summary strip) */
+.category-strip {
+  display: flex;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  gap: 8px;
+  padding-bottom: 2px;
+}
+
+.space-chip {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 14px;
+  border-radius: 18px;
+  border: 1px solid transparent;
+  background: var(--surface);
+  color: var(--text-primary);
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.space-chip:hover {
+  background: var(--surface-elevated);
+}
+
+.space-chip.selected {
+  border-color: var(--active-accent);
+  background: var(--surface-elevated);
+}
+
+.space-chip.lighting.has-active {
+  background: var(--lighting-container);
+  color: var(--on-lighting);
+}
+
+.space-chip.climate.has-active {
+  background: var(--heating-container);
+  color: var(--on-heating);
+}
+
+.space-chip.security.has-caution {
+  background: var(--caution-container);
+  color: var(--caution-accent);
+}
+
+.space-chip.cast.has-active {
+  background: var(--cast-container);
+  color: var(--cast-accent);
+}
+
+.space-chip-text {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+}
+
+.space-chip-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.space-chip-sub {
+  font-size: 11.5px;
+  opacity: 0.82;
+}
+
+/* Room Sections & Device Tile Grid */
+.room-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.room-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.room-header h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.room-count {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.tiles-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(235px, 1fr));
+  gap: 14px;
+}
+
+/* Google Home 4.42 Squircle Tile */
+.device-tile {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius-tile);
+  background: var(--surface);
+  padding: 18px;
+  min-height: 126px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  cursor: pointer;
+  border: 1.5px solid transparent;
+  transition: background 160ms ease, border-color 140ms ease;
+}
+
+.device-tile:hover {
+  border-color: color-mix(in srgb, var(--outline) 95%, transparent);
+}
+
+.device-tile.selected-tile {
+  border-color: var(--active-accent);
+}
+
+.tile-fill-bar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  pointer-events: none;
+  transition: width 80ms linear;
+  opacity: 0.55;
+}
+
+.device-tile.kind-light.is-on {
+  background: var(--lighting-container);
+  color: var(--on-lighting);
+}
+
+.device-tile.kind-light.is-on .tile-fill-bar {
+  background: var(--lighting-fill);
+}
+
+.device-tile.kind-switch.is-on,
+.device-tile.kind-lock.is-locked {
+  background: var(--active-container);
+  color: var(--on-active);
+}
+
+.device-tile.kind-lock.is-unlocked {
+  background: var(--caution-container);
+  color: var(--caution-accent);
+}
+
+.device-tile.kind-thermostat.mode-heat {
+  background: var(--heating-container);
+  color: var(--on-heating);
+}
+
+.device-tile.kind-thermostat.mode-cool {
+  background: var(--cooling-container);
+  color: var(--on-cooling);
+}
+
+.device-tile.kind-thermostat.mode-eco {
+  background: var(--eco-container);
+  color: var(--eco-accent);
+}
+
+.device-tile.kind-cast.is-playing {
+  background: var(--cast-container);
+  color: var(--cast-accent);
+}
+
+.tile-top,
+.tile-bottom {
+  position: relative;
+  z-index: 1;
+}
+
+.tile-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.tile-icon-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.12);
+  color: inherit;
+  cursor: pointer;
+  transition: background 130ms ease, transform 90ms ease;
+}
+
+body[data-theme="light"] .tile-icon-btn {
+  background: rgba(0, 0, 0, 0.07);
+}
+
+.tile-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.tile-icon-btn:active {
+  transform: scale(0.92);
+}
+
+.tile-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.micro-badge {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: var(--radius-pill);
+  background: rgba(0, 0, 0, 0.22);
+  letter-spacing: 0.3px;
+}
+
+body[data-theme="light"] .micro-badge {
+  background: rgba(0, 0, 0, 0.08);
+}
+
+.tile-name {
+  font-size: 14.5px;
+  font-weight: 600;
+  margin: 12px 0 3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tile-meta {
+  font-size: 12.5px;
+  opacity: 0.84;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.inline-stepper {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.mini-round-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(255, 255, 255, 0.16);
+  color: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+body[data-theme="light"] .mini-round-btn {
+  background: rgba(0, 0, 0, 0.09);
+}
+
+/* Right Detail Inspector Drawer */
+.inspector {
+  width: 440px;
+  border-left: 1px solid color-mix(in srgb, var(--outline) 45%, transparent);
+  background: var(--surface);
+  padding: 20px 18px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--outline) transparent;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.inspector.hidden {
+  display: none;
+}
+
+.inspector-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.inspector-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.inspector-room {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+
+.inspector-card {
+  background: var(--surface-elevated);
+  border-radius: 22px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.slider-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.slider-label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+input[type="range"] {
+  width: 100%;
+  accent-color: var(--active-accent);
+  cursor: pointer;
+}
+
+.swatch-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+}
+
+.color-swatch {
+  height: 36px;
+  border-radius: 12px;
+  border: 2px solid transparent;
+  cursor: pointer;
+}
+
+.color-swatch.active {
+  border-color: var(--text-primary);
+  transform: scale(1.05);
+}
+
+/* Nest Circular Thermostat Dial */
+.dial-wrapper {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.nest-dial {
+  width: 210px;
+  height: 210px;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.nest-dial svg {
+  width: 210px;
+  height: 210px;
+}
+
+.dial-center {
+  position: absolute;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.dial-mode-label {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+  color: var(--text-secondary);
+}
+
+.dial-temp {
+  font-size: 40px;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.dial-ambient {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.mode-pills {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  width: 100%;
+}
+
+.mode-pill {
+  padding: 8px 6px;
+  border-radius: 14px;
+  border: 1px solid var(--outline);
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mode-pill.active {
+  background: var(--active-container);
+  color: var(--on-active);
+  border-color: transparent;
+}
+
+/* Routines, Activity, Settings Cards */
+.list-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 860px;
+}
+
+.wide-card {
+  background: var(--surface);
+  border-radius: 22px;
+  padding: 18px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.wide-card h3 {
+  margin: 0 0 4px;
+  font-size: 15.5px;
+}
+
+.wide-card p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.code-chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.code-chip {
+  font-family: Consolas, "Cascadia Code", monospace;
+  font-size: 11.5px;
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: var(--surface-elevated);
+  color: var(--active-accent);
+}
+
+/* Modal */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.58);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 50;
+}
+
+.modal-card {
+  background: var(--surface);
+  border: 1px solid var(--outline);
+  border-radius: 26px;
+  padding: 24px;
+  width: 400px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.form-field input,
+.form-field select {
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--outline);
+  background: var(--surface-elevated);
+  color: var(--text-primary);
+  font-size: 13.5px;
+}
+
+/* Cast Studio & Android TV Virtual Remote */
+.cast-url-row {
+  display: flex;
+  gap: 6px;
+}
+
+.cast-url-input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 11px;
+  border-radius: 12px;
+  border: 1px solid var(--outline);
+  background: var(--surface);
+  color: var(--text-primary);
+  font-size: 12.5px;
+}
+
+.cast-url-input:focus {
+  border-color: var(--active-accent);
+}
+
+.transport-row {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+}
+
+.transport-btn {
+  padding: 8px 4px;
+  border-radius: 14px;
+  border: 1px solid var(--outline);
+  background: var(--surface);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.transport-btn:hover {
+  background: var(--surface-high);
+}
+
+.transport-btn.primary {
+  background: var(--active-container);
+  color: var(--on-active);
+  border-color: transparent;
+}
+
+.dpad-shell {
+  display: grid;
+  grid-template-columns: repeat(3, 52px);
+  grid-template-rows: repeat(3, 52px);
+  gap: 6px;
+  justify-content: center;
+  margin: 4px auto;
+}
+
+.dpad-btn {
+  border-radius: 16px;
+  border: 1px solid var(--outline);
+  background: var(--surface);
+  color: var(--text-primary);
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 80ms ease, background 120ms ease;
+}
+
+.dpad-btn:hover {
+  background: var(--surface-high);
+}
+
+.dpad-btn:active {
+  transform: scale(0.93);
+}
+
+.dpad-btn.ok {
+  border-radius: 50%;
+  background: var(--active-container);
+  color: var(--on-active);
+  border-color: transparent;
+  font-size: 13px;
+}
+
+.remote-action-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.remote-status-bar {
+  font-size: 12px;
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* TV Hub Segmented Tabs */
+.tv-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  background: var(--surface-elevated);
+  padding: 4px;
+  border-radius: 16px;
+}
+
+.tv-tab-btn {
+  padding: 8px 6px;
+  border-radius: 12px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.tv-tab-btn.active {
+  background: var(--active-container);
+  color: var(--on-active);
+}
+
+.kbd-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--active-container) 55%, var(--surface));
+  font-size: 12px;
+}
+
+.kbd-hint-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.kbd-key {
+  font-family: Consolas, monospace;
+  font-size: 10.5px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--outline);
+  background: var(--surface);
+  color: var(--text-primary);
+}
+
+/* Cast Screen Source Grid & Live Preview */
+.screen-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+.screen-source-btn {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px;
+  border-radius: 14px;
+  border: 1.5px solid var(--outline);
+  background: var(--surface);
+  color: var(--text-primary);
+  cursor: pointer;
+  text-align: left;
+}
+
+.screen-source-btn:hover {
+  border-color: var(--active-accent);
+}
+
+.screen-source-btn img {
+  width: 100%;
+  height: 78px;
+  object-fit: cover;
+  border-radius: 8px;
+  background: #000;
+}
+
+.screen-source-btn span {
+  font-size: 11.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.screen-preview-video {
+  width: 100%;
+  border-radius: 14px;
+  background: #000;
+  max-height: 185px;
+  object-fit: contain;
+}
+
+/* Gamepad Console UI */
+.gamepad-shoulders {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.gamepad-body {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  align-items: center;
+  padding: 6px 0;
+}
+
+.abxy-diamond {
+  display: grid;
+  grid-template-columns: repeat(3, 46px);
+  grid-template-rows: repeat(3, 46px);
+  gap: 5px;
+  justify-content: center;
+}
+
+.gp-face-btn {
+  border-radius: 50%;
+  border: none;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  color: #111;
+  transition: transform 70ms ease, filter 100ms ease;
+}
+
+.gp-face-btn:active,
+.gp-face-btn.pressed,
+.dpad-btn.pressed,
+.transport-btn.pressed {
+  transform: scale(0.9);
+  filter: brightness(1.25);
+}
+
+.gp-btn-y {
+  background: #fdd663;
+}
+.gp-btn-x {
+  background: #8ab4f8;
+}
+.gp-btn-b {
+  background: #f28b82;
+}
+.gp-btn-a {
+  background: #81c995;
+}
+
+.gamepad-dpad-mini {
+  display: grid;
+  grid-template-columns: repeat(3, 44px);
+  grid-template-rows: repeat(3, 44px);
+  gap: 5px;
+  justify-content: center;
+}
+
+/* Ask Home Voice & Text Assistant Bar */
+.assistant-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 16px;
+  border-radius: 22px;
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--active-accent) 35%, var(--outline));
+}
+
+.assistant-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.assistant-input {
+  flex: 1;
+  min-width: 0;
+  background: var(--surface-elevated);
+  border: 1px solid var(--outline);
+  color: var(--text-primary);
+  padding: 10px 14px;
+  border-radius: var(--radius-pill);
+  font-size: 13.5px;
+}
+
+.assistant-input:focus {
+  border-color: var(--active-accent);
+}
+
+.mic-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 15px;
+  border-radius: var(--radius-pill);
+  border: none;
+  background: var(--active-container);
+  color: var(--on-active);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mic-btn.listening {
+  background: #c5221f;
+  color: #ffffff;
+}
+
+.assistant-reply {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12.5px;
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: var(--surface-elevated);
+  color: var(--text-primary);
+}
+
+/* Mouse / Trackpad Control Surface */
+.trackpad-surface {
+  height: 168px;
+  border-radius: 22px;
+  border: 1.5px dashed color-mix(in srgb, var(--active-accent) 55%, var(--outline));
+  background: radial-gradient(circle at center, color-mix(in srgb, var(--active-container) 35%, var(--surface)), var(--surface));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: crosshair;
+  text-align: center;
+  padding: 12px;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.trackpad-surface.active {
+  border-style: solid;
+  border-color: var(--active-accent);
+}
+
+.trackpad-dir {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--active-accent);
+  min-height: 30px;
+}
+
+/* Google Home Now Playing Media / YouTube Card */
+.now-playing-card {
+  background: var(--surface-elevated);
+  border-radius: 22px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.np-art-wrap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #0d0d0e;
+  overflow: hidden;
+}
+
+.np-art-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.np-art-badge {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 4px 9px;
+  border-radius: var(--radius-pill);
+  background: rgba(0, 0, 0, 0.72);
+  color: #fff;
+}
+
+.np-body {
+  padding: 14px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.np-title {
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.np-subtitle {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+
+.np-controls {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+  align-items: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
