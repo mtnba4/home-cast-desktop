@@ -1,6 +1,6 @@
 {
   "name": "home-cast-desktop",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "mtnba4",
   "description": "Unofficial desktop smart-home dashboard and Android TV / Chromecast controller",
   "main": "dist/main/main.js",
