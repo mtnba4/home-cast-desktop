@@ -40,6 +40,7 @@ export interface GoogleHomeDesktopApi {
   askAssistant: (text: string, speak?: boolean) => Promise<AssistantReply>;
   listenAssistantMic: (speak?: boolean) => Promise<AssistantReply>;
   atvConnect: (host: string) => Promise<AtvStatusEvent>;
+  atvDisconnect: (host: string) => Promise<AtvStatusEvent>;
   atvSubmitPin: (host: string, pin: string) => Promise<AtvStatusEvent>;
   atvSendKey: (host: string, key: AtvKeyName, direction?: AtvKeyDirection) => Promise<AtvStatusEvent>;
   atvSendText: (host: string, text: string) => Promise<AtvStatusEvent>;
@@ -48,6 +49,7 @@ export interface GoogleHomeDesktopApi {
   atvVoiceStart: (host: string) => Promise<{ ok: boolean; sessionId?: number; message: string }>;
   atvVoicePcm: (host: string, pcm: Uint8Array) => void;
   atvVoiceStop: (host: string) => Promise<void>;
+  atvVoiceText: (host: string, text: string) => Promise<{ ok: boolean; message: string }>;
   onAtvStatus: (listener: (ev: AtvStatusEvent) => void) => () => void;
   openGoogleHomeWeb: () => Promise<void>;
   onStateUpdated: (listener: (state: HomeState) => void) => () => void;
@@ -78,6 +80,7 @@ const api: GoogleHomeDesktopApi = {
   askAssistant: (text, speak = false) => ipcRenderer.invoke("assistant:ask", text, speak),
   listenAssistantMic: (speak = false) => ipcRenderer.invoke("assistant:listen", speak),
   atvConnect: (host) => ipcRenderer.invoke("atv:connect", host),
+  atvDisconnect: (host) => ipcRenderer.invoke("atv:disconnect", host),
   atvSubmitPin: (host, pin) => ipcRenderer.invoke("atv:submit-pin", host, pin),
   atvSendKey: (host, key, direction = "SHORT") =>
     ipcRenderer.invoke("atv:send-key", host, key, direction),
@@ -87,6 +90,7 @@ const api: GoogleHomeDesktopApi = {
   atvVoiceStart: (host) => ipcRenderer.invoke("atv:voice-start", host),
   atvVoicePcm: (host, pcm) => ipcRenderer.send("atv:voice-pcm", host, pcm),
   atvVoiceStop: (host) => ipcRenderer.invoke("atv:voice-stop", host),
+  atvVoiceText: (host, text) => ipcRenderer.invoke("atv:voice-text", host, text),
   onAtvStatus: (listener) => {
     const handler = (_event: unknown, ev: AtvStatusEvent) => listener(ev);
     ipcRenderer.on("atv:status-pushed", handler);

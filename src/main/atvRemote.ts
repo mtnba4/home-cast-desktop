@@ -450,15 +450,37 @@ export class AtvRemoteManager {
     return this.emit(host, "pairing", "Verifying PIN with TV…");
   }
 
+  isConnected(host: string): boolean {
+    const entry = this.sessions.get(host);
+    return Boolean(
+      entry?.status === "connected" &&
+        entry.socket &&
+        !entry.socket.destroyed &&
+        entry.socket.writable,
+    );
+  }
+
+  disconnect(host: string): AtvStatusEvent {
+    const entry = this.sessions.get(host);
+    if (entry) {
+      try {
+        entry.socket?.destroy();
+      } catch {}
+      try {
+        entry.pairingRemote?.stop();
+      } catch {}
+      entry.socket = undefined;
+      entry.pairingRemote = undefined;
+      entry.voiceSessionId = null;
+      entry.voicePcmBuffer = Buffer.alloc(0);
+    }
+    return this.emit(host, "disconnected", "Disconnected — click Pair / Connect");
+  }
+
   private async ensureLiveSocket(host: string): Promise<tls.TLSSocket | null> {
     const entry = this.sessions.get(host);
     if (entry?.status === "connected" && entry.socket && !entry.socket.destroyed && entry.socket.writable) {
       return entry.socket;
-    }
-    if (this.certs[host]) {
-      await this.openDirectRemoteSocket(host, this.certs[host]!);
-      const next = this.sessions.get(host);
-      if (next?.socket && !next.socket.destroyed && next.socket.writable) return next.socket;
     }
     return null;
   }

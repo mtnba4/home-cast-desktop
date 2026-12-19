@@ -538,6 +538,7 @@ export async function sendCastV2Command(
           if (msg.type === "RECEIVER_STATUS" && msg.status) {
             const vol = msg.status.volume;
             const app = msg.status.applications?.[0];
+            const isIdle = !app || Boolean(app.isIdleScreen);
             latestPatch = {
               ...latestPatch,
               online: true,
@@ -545,7 +546,18 @@ export async function sendCastV2Command(
               muted: typeof vol?.muted === "boolean" ? vol.muted : undefined,
               appName: app?.displayName ?? "Backdrop / Idle",
               statusText: app?.statusText || app?.displayName || "Ready to cast",
-              playerState: app && !app.isIdleScreen ? (currentPlayerState ?? "PLAYING") : "IDLE",
+              playerState: !isIdle ? (currentPlayerState ?? "PLAYING") : "IDLE",
+              ...(isIdle
+                ? {
+                    mediaTitle: undefined,
+                    mediaSubtitle: undefined,
+                    mediaThumbUrl: undefined,
+                    mediaVideoId: undefined,
+                    currentTime: undefined,
+                    duration: undefined,
+                    mediaUpdatedAt: undefined,
+                  }
+                : {}),
             };
 
             if (command.type === "CAST_URL" && !loadSent) {
@@ -612,31 +624,44 @@ export async function sendCastV2Command(
               clearTimeout(timer);
               finish();
             }
+          } else if (msg.type === "MEDIA_STATUS" && Array.isArray(msg.status) && msg.status.length === 0) {
+            latestPatch.playerState = "IDLE";
+            latestPatch.currentTime = undefined;
+            latestPatch.duration = undefined;
+            latestPatch.mediaUpdatedAt = undefined;
+            if (command.type === "REFRESH" || command.type === "SEEK") {
+              clearTimeout(timer);
+              finish();
+            }
           } else if (msg.type === "MEDIA_STATUS" && Array.isArray(msg.status) && msg.status[0]) {
             const st = msg.status[0];
             const pState = (st.playerState as CastState["playerState"]) ?? "IDLE";
             latestPatch.playerState = pState;
             latestPatch.mediaUpdatedAt = Date.now();
-            if (typeof st.currentTime === "number") latestPatch.currentTime = st.currentTime;
-            if (typeof st.media?.duration === "number") latestPatch.duration = st.media.duration;
-            const meta = st.media?.metadata;
-            if (meta?.title) {
-              latestPatch.mediaTitle = String(meta.title);
-              latestPatch.statusText = String(meta.title);
-            }
-            if (meta?.subtitle || meta?.artist) {
-              latestPatch.mediaSubtitle = String(meta.subtitle || meta.artist);
-            }
-            const imgUrl = Array.isArray(meta?.images) ? meta.images[0]?.url : undefined;
-            const ytId =
-              typeof st.media?.contentId === "string"
-                ? extractYouTubeVideoId(st.media.contentId)
-                : null;
-            if (ytId) latestPatch.mediaVideoId = ytId;
-            if (typeof imgUrl === "string" && imgUrl.startsWith("http")) {
-              latestPatch.mediaThumbUrl = imgUrl;
-            } else if (ytId) {
-              latestPatch.mediaThumbUrl = `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`;
+            latestPatch.currentTime = typeof st.currentTime === "number" ? st.currentTime : undefined;
+            if (st.media) {
+              latestPatch.duration =
+                typeof st.media.duration === "number" ? st.media.duration : undefined;
+              const meta = st.media.metadata;
+              latestPatch.mediaTitle = meta?.title ? String(meta.title) : undefined;
+              if (meta?.title) {
+                latestPatch.statusText = String(meta.title);
+              }
+              latestPatch.mediaSubtitle =
+                meta?.subtitle || meta?.artist ? String(meta.subtitle || meta.artist) : undefined;
+              const imgUrl = Array.isArray(meta?.images) ? meta.images[0]?.url : undefined;
+              const ytId =
+                typeof st.media.contentId === "string"
+                  ? extractYouTubeVideoId(st.media.contentId)
+                  : null;
+              latestPatch.mediaVideoId = ytId ?? undefined;
+              if (typeof imgUrl === "string" && imgUrl.startsWith("http")) {
+                latestPatch.mediaThumbUrl = imgUrl;
+              } else if (ytId) {
+                latestPatch.mediaThumbUrl = `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`;
+              } else {
+                latestPatch.mediaThumbUrl = undefined;
+              }
             }
 
             if (command.type === "CAST_URL" && loadSent) {
@@ -673,10 +698,13 @@ export async function sendCastV2Command(
             } else if (command.type === "SEEK" && transportId && mediaSessionId === null) {
               mediaSessionId = st.mediaSessionId as number;
               const cur = typeof st.currentTime === "number" ? st.currentTime : 0;
-              const target =
+              let target =
                 typeof command.positionSec === "number"
                   ? Math.max(0, command.positionSec)
                   : Math.max(0, cur + (command.deltaSec ?? 0));
+              if (typeof st.media?.duration === "number" && st.media.duration > 0) {
+                target = Math.min(st.media.duration, target);
+              }
               sendJson(transportId, NS_MEDIA, {
                 type: "SEEK",
                 mediaSessionId,
@@ -684,6 +712,7 @@ export async function sendCastV2Command(
                 requestId: requestId++,
               });
               latestPatch.currentTime = target;
+              latestPatch.mediaUpdatedAt = Date.now();
               setTimeout(() => {
                 clearTimeout(timer);
                 finish();

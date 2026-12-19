@@ -24,6 +24,7 @@ type TvSubTab = "remote" | "cast" | "gamepad";
 let state: HomeState | null = null;
 let activeTab: NavTab = "favorites";
 let spaceFilter: SpaceFilter = "all";
+let activeOnly = true;
 let searchQuery = "";
 let selectedDeviceId: string | null = "thermostat-hall";
 let isScanningLan = false;
@@ -32,7 +33,208 @@ const atvStatuses = new Map<string, AtvStatusEvent>();
 let tvSubTab: TvSubTab = "remote";
 let remoteInputMode: "dpad" | "trackpad" = "dpad";
 let keyboardControlEnabled = true;
+let remoteKeyScheme: "arrows" | "wasd" = "arrows";
 let lastKeyFeedback = "";
+
+type ControlsMode = "remote" | "gamepad";
+type ControlBindings = Record<ControlsMode, Partial<Record<AtvKeyName, string>>>;
+
+const CONTROLS_STORAGE_KEY = "homeCast.customControls.v1";
+
+const DEFAULT_REMOTE_BINDINGS: Partial<Record<AtvKeyName, string>> = {
+  UP: "ArrowUp",
+  DOWN: "ArrowDown",
+  LEFT: "ArrowLeft",
+  RIGHT: "ArrowRight",
+  SELECT: "Enter",
+  BACK: "Escape",
+  HOME: "Home",
+  VOLUME_UP: "+",
+  VOLUME_DOWN: "-",
+  DEL: "Backspace",
+};
+
+const DEFAULT_GAMEPAD_BINDINGS: Partial<Record<AtvKeyName, string>> = {
+  UP: "w",
+  DOWN: "s",
+  LEFT: "a",
+  RIGHT: "d",
+  BUTTON_A: "j",
+  BUTTON_B: "k",
+  BUTTON_X: "u",
+  BUTTON_Y: "i",
+  BUTTON_L1: "q",
+  BUTTON_R1: "e",
+  BUTTON_L2: "1",
+  BUTTON_R2: "3",
+  BUTTON_START: "Enter",
+  BUTTON_SELECT: "Tab",
+  BACK: "Escape",
+};
+
+const REMOTE_CONTROL_ACTIONS: AtvKeyName[] = [
+  "UP",
+  "DOWN",
+  "LEFT",
+  "RIGHT",
+  "SELECT",
+  "BACK",
+  "HOME",
+  "VOLUME_UP",
+  "VOLUME_DOWN",
+  "DEL",
+];
+
+const GAMEPAD_CONTROL_ACTIONS: AtvKeyName[] = [
+  "UP",
+  "DOWN",
+  "LEFT",
+  "RIGHT",
+  "BUTTON_A",
+  "BUTTON_B",
+  "BUTTON_X",
+  "BUTTON_Y",
+  "BUTTON_L1",
+  "BUTTON_R1",
+  "BUTTON_L2",
+  "BUTTON_R2",
+  "BUTTON_START",
+  "BUTTON_SELECT",
+  "BACK",
+];
+
+const CONTROL_ACTION_LABELS: Partial<Record<AtvKeyName, string>> = {
+  UP: "Up",
+  DOWN: "Down",
+  LEFT: "Left",
+  RIGHT: "Right",
+  SELECT: "OK / Select",
+  BACK: "Back",
+  HOME: "Home",
+  VOLUME_UP: "Volume +",
+  VOLUME_DOWN: "Volume −",
+  DEL: "Backspace",
+  BUTTON_A: "Button A",
+  BUTTON_B: "Button B",
+  BUTTON_X: "Button X",
+  BUTTON_Y: "Button Y",
+  BUTTON_L1: "L1",
+  BUTTON_R1: "R1",
+  BUTTON_L2: "L2",
+  BUTTON_R2: "R2",
+  BUTTON_START: "Start",
+  BUTTON_SELECT: "Select",
+};
+
+function loadControlBindings(): ControlBindings {
+  try {
+    const raw = localStorage.getItem(CONTROLS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<ControlBindings>;
+      return {
+        remote: { ...DEFAULT_REMOTE_BINDINGS, ...(parsed.remote ?? {}) },
+        gamepad: { ...DEFAULT_GAMEPAD_BINDINGS, ...(parsed.gamepad ?? {}) },
+      };
+    }
+  } catch {}
+  return {
+    remote: { ...DEFAULT_REMOTE_BINDINGS },
+    gamepad: { ...DEFAULT_GAMEPAD_BINDINGS },
+  };
+}
+
+function saveControlBindings(bindings: ControlBindings): void {
+  try {
+    localStorage.setItem(CONTROLS_STORAGE_KEY, JSON.stringify(bindings));
+  } catch {}
+}
+
+function formatKeyLabel(key?: string): string {
+  if (!key) return "Unbound";
+  if (key === "ArrowUp") return "↑";
+  if (key === "ArrowDown") return "↓";
+  if (key === "ArrowLeft") return "←";
+  if (key === "ArrowRight") return "→";
+  if (key === " ") return "Space";
+  if (key === "Escape") return "Esc";
+  if (key === "Backspace") return "Bksp";
+  if (key.length === 1) return key.toUpperCase();
+  return key;
+}
+
+function buildKeyLookup(mode: ControlsMode): Record<string, AtvKeyName> {
+  const map: Record<string, AtvKeyName> = {};
+  const bindings = controlBindings[mode];
+  for (const [action, key] of Object.entries(bindings) as Array<[AtvKeyName, string | undefined]>) {
+    if (!key) continue;
+    map[key] = action;
+    if (key.length === 1) {
+      map[key.toLowerCase()] = action;
+      map[key.toUpperCase()] = action;
+    }
+    if (key === "+") map["="] = action;
+  }
+  if (mode === "gamepad") {
+    const arrowFallbacks: Array<[string, AtvKeyName]> = [
+      ["ArrowUp", "UP"],
+      ["ArrowDown", "DOWN"],
+      ["ArrowLeft", "LEFT"],
+      ["ArrowRight", "RIGHT"],
+    ];
+    for (const [arrowKey, action] of arrowFallbacks) {
+      if (!(arrowKey in map)) map[arrowKey] = action;
+    }
+    if (!(" " in map)) map[" "] = "BUTTON_A";
+  }
+  return map;
+}
+
+function isCastDeviceConnected(dev: HomeDevice): boolean {
+  return !dev.cast?.isRealLan || atvStatuses.get(dev.cast.host)?.status === "connected";
+}
+
+function renderControlsEditor(mode: ControlsMode): string {
+  const actions = mode === "remote" ? REMOTE_CONTROL_ACTIONS : GAMEPAD_CONTROL_ACTIONS;
+  const bindings = controlBindings[mode];
+  return `
+    <div class="controls-editor">
+      <div class="controls-editor-header">
+        <strong>${mode === "remote" ? "Remote Controls" : "Gamepad Controls"}</strong>
+        <div style="display:flex;gap:6px">
+          <button type="button" class="pill-btn" id="btn-reset-controls" style="padding:4px 9px;font-size:11px">Reset Defaults</button>
+          <button type="button" class="pill-btn primary" id="btn-close-controls" style="padding:4px 10px;font-size:11px">Done</button>
+        </div>
+      </div>
+      <div class="controls-editor-grid">
+        ${actions
+          .map((action) => {
+            const listening = listeningControlAction === action;
+            const keyText = listening ? "Press a key…" : formatKeyLabel(bindings[action]);
+            return `
+              <div class="control-bind-row">
+                <span class="control-bind-label">${CONTROL_ACTION_LABELS[action] ?? action}</span>
+                <button type="button" class="control-bind-btn ${listening ? "listening" : ""}" data-rebind-action="${action}">
+                  ${escapeHtml(keyText)}
+                </button>
+              </div>
+            `;
+          })
+          .join("")}
+      </div>
+    </div>
+  `;
+}
+
+let controlBindings: ControlBindings = loadControlBindings();
+remoteKeyScheme =
+  controlBindings.remote.UP?.toLowerCase() === "w" &&
+  controlBindings.remote.DOWN?.toLowerCase() === "s" &&
+  controlBindings.remote.LEFT?.toLowerCase() === "a" &&
+  controlBindings.remote.RIGHT?.toLowerCase() === "d"
+    ? "wasd"
+    : "arrows";
+let editingControlsMode: ControlsMode | null = null;
+let listeningControlAction: AtvKeyName | null = null;
 let castUrlDraft = "";
 let ytUrlDraft = "";
 let atvPinDraft = "";
@@ -41,6 +243,8 @@ let assistantDraft = "";
 let assistantListening = false;
 let assistantTtsEnabled = true;
 let lastAssistantResult: { transcript: string; reply: string } | null = null;
+let isScrubbingMedia = false;
+let scrubPreviewSec: number | null = null;
 
 // Screen-casting live capture state (kept outside innerHTML re-renders)
 let screenSources: ScreenSourceInfo[] = [];
@@ -212,8 +416,13 @@ async function startTvVoiceStreaming(host: string): Promise<void> {
 
 function formatSec(sec?: number): string {
   if (typeof sec !== "number" || !Number.isFinite(sec) || sec < 0) return "0:00";
-  const m = Math.floor(sec / 60);
-  const s = Math.floor(sec % 60);
+  const total = Math.floor(sec);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  if (h > 0) {
+    return `${h}:${m < 10 ? "0" : ""}${m}:${s < 10 ? "0" : ""}${s}`;
+  }
   return `${m}:${s < 10 ? "0" : ""}${s}`;
 }
 
@@ -414,6 +623,25 @@ function applyThemeTokens(theme: "dark" | "light"): void {
   root.setProperty("--cast-accent", p.castAccent);
 }
 
+function isDeviceActive(d: HomeDevice): boolean {
+  if (!d.online) return false;
+  if (d.kind === "light") return Boolean(d.light?.on);
+  if (d.kind === "switch") return Boolean(d.switch?.on);
+  if (d.kind === "thermostat") return Boolean(d.thermostat && d.thermostat.mode !== "off");
+  if (d.kind === "lock") return Boolean(d.lock && !d.lock.locked);
+  if (d.kind === "cast") {
+    return Boolean(
+      d.cast &&
+        d.cast.online &&
+        (d.cast.playerState === "PLAYING" ||
+          d.cast.playerState === "BUFFERING" ||
+          d.cast.playerState === "PAUSED" ||
+          d.cast.isRealLan),
+    );
+  }
+  return d.online;
+}
+
 function deviceMatchesSpace(d: HomeDevice, filter: SpaceFilter): boolean {
   if (filter === "all") return true;
   if (filter === "lighting") return d.kind === "light";
@@ -443,7 +671,7 @@ function getDeviceTileClasses(d: HomeDevice): string {
   if (d.kind === "switch" && d.switch?.on) cls.push("is-on");
   if (d.kind === "lock") cls.push(d.lock?.locked ? "is-locked" : "is-unlocked");
   if (d.kind === "thermostat" && d.thermostat) cls.push(`mode-${d.thermostat.mode}`);
-  if (d.kind === "cast" && d.cast?.playerState === "PLAYING") cls.push("is-playing");
+  if (d.kind === "cast" && d.cast?.playerState === "PLAYING" && isCastDeviceConnected(d)) cls.push("is-playing");
   return cls.join(" ");
 }
 
@@ -465,6 +693,7 @@ function getDeviceStatusLine(d: HomeDevice): string {
   }
   if (d.kind === "cast" && d.cast) {
     if (!d.online) return "Offline";
+    if (!isCastDeviceConnected(d)) return "Not connected";
     const vol = d.cast.muted ? "Muted" : `${d.cast.volume}%`;
     return `${d.cast.statusText} • ${vol}`;
   }
@@ -482,7 +711,7 @@ function renderDeviceTile(d: HomeDevice): string {
         <button class="mini-round-btn" data-step-temp="-0.5" data-id="${d.id}" title="Lower 0.5°">−</button>
         <button class="mini-round-btn" data-step-temp="0.5" data-id="${d.id}" title="Raise 0.5°">+</button>
       </span>`;
-  } else if (d.kind === "cast" && d.cast) {
+  } else if (d.kind === "cast" && d.cast && isCastDeviceConnected(d)) {
     const label = d.cast.playerState === "PLAYING" ? "❚❚" : "▶";
     rightControls = `<button class="mini-round-btn" data-cast-toggle="${d.id}" title="Play / Pause">${label}</button>`;
   }
@@ -605,8 +834,10 @@ function getEffectiveMediaSec(c: NonNullable<HomeDevice["cast"]>): number {
 
 function renderNowPlayingCard(dev: HomeDevice): string {
   const c = dev.cast!;
-  const curSec = getEffectiveMediaSec(c);
   const hasDuration = typeof c.duration === "number" && c.duration > 0;
+  const curSec =
+    isScrubbingMedia && scrubPreviewSec !== null ? scrubPreviewSec : getEffectiveMediaSec(c);
+  const pct = hasDuration ? Math.max(0, Math.min(100, (curSec / c.duration!) * 100)) : 0;
   const displayTitle = c.mediaTitle || c.statusText || c.appName;
   const displaySub = c.mediaSubtitle || c.appName;
 
@@ -631,14 +862,22 @@ function renderNowPlayingCard(dev: HomeDevice): string {
 
         ${
           hasDuration
-            ? `<div class="slider-row">
-                <div class="slider-label">
+            ? `<div class="np-progress-wrap">
+                <div class="np-time-row">
                   <span id="np-cur-time">${formatSec(curSec)}</span>
-                  <span>${formatSec(c.duration)}</span>
+                  <span id="np-rem-time" class="np-rem-time">-${formatSec(Math.max(0, c.duration! - curSec))}</span>
+                  <span id="np-dur-time">${formatSec(c.duration)}</span>
                 </div>
-                <input type="range" id="np-scrub" aria-label="Video timeline" min="0" max="${Math.round(c.duration!)}" value="${Math.round(curSec)}" data-cast-scrub="${dev.id}" />
+                <input type="range" id="np-scrub" class="np-progress-range" aria-label="Video timeline" min="0" max="${Math.round(c.duration!)}" value="${Math.round(curSec)}" style="--progress-pct:${pct.toFixed(2)}%" data-cast-scrub="${dev.id}" />
               </div>`
-            : ""
+            : typeof c.currentTime === "number"
+              ? `<div class="np-progress-wrap">
+                  <div class="np-time-row">
+                    <span id="np-cur-time">${formatSec(curSec)}</span>
+                    <span class="np-rem-time">${c.playerState === "PLAYING" ? "LIVE" : c.playerState}</span>
+                  </div>
+                </div>`
+              : ""
         }
 
         <div class="np-controls">
@@ -754,11 +993,13 @@ function renderInspector(current: HomeState): string {
         ? "Click Pair / Connect once to enable Remote, Keyboard & Gamepad"
         : "Simulated TV ready — try Remote, Typing & Gamepad",
     };
+    const isConnected = isCastDeviceConnected(dev);
     const isCastingScreenHere = activeScreenDeviceId === dev.id && Boolean(activeScreenStream);
     const hasActiveMedia =
-      dev.cast.playerState === "PLAYING" ||
-      dev.cast.playerState === "PAUSED" ||
-      Boolean(dev.cast.mediaThumbUrl);
+      isConnected &&
+      (dev.cast.playerState === "PLAYING" ||
+        dev.cast.playerState === "PAUSED" ||
+        Boolean(dev.cast.mediaThumbUrl));
 
     const connectionBanner = `
       <div class="inspector-card" style="gap:10px">
@@ -769,9 +1010,14 @@ function renderInspector(current: HomeState): string {
           </div>
           ${
             dev.cast.isRealLan
-              ? `<button class="pill-btn ${atvSt.status === "connected" ? "primary" : ""}" data-atv-connect="${escapeHtml(dev.cast.host)}" style="padding:6px 12px;font-size:12px">
-                  ${atvSt.status === "connected" ? "● Connected" : atvSt.status === "pairing" ? "Pairing…" : "Pair / Connect"}
-                </button>`
+              ? isConnected
+                ? `<div style="display:flex;align-items:center;gap:6px">
+                    <span class="micro-badge" style="color:var(--active-accent)">● Connected</span>
+                    <button class="pill-btn" data-atv-disconnect="${escapeHtml(dev.cast.host)}" style="padding:5px 10px;font-size:11.5px">Disconnect</button>
+                  </div>`
+                : `<button class="pill-btn ${atvSt.status === "pairing" ? "" : "primary"}" data-atv-connect="${escapeHtml(dev.cast.host)}" style="padding:6px 12px;font-size:12px">
+                    ${atvSt.status === "pairing" ? "Pairing…" : "Pair / Connect"}
+                  </button>`
               : `<span class="micro-badge">SIM TV</span>`
           }
         </div>
@@ -783,11 +1029,15 @@ function renderInspector(current: HomeState): string {
               </div>`
             : ""
         }
-        <div class="tv-tabs">
-          <button class="tv-tab-btn ${tvSubTab === "remote" ? "active" : ""}" data-tv-tab="remote">Remote & Keys</button>
-          <button class="tv-tab-btn ${tvSubTab === "cast" ? "active" : ""}" data-tv-tab="cast">Cast & Screen</button>
-          <button class="tv-tab-btn ${tvSubTab === "gamepad" ? "active" : ""}" data-tv-tab="gamepad">Gamepad</button>
-        </div>
+        ${
+          isConnected
+            ? `<div class="tv-tabs">
+                <button class="tv-tab-btn ${tvSubTab === "remote" ? "active" : ""}" data-tv-tab="remote">Remote & Keys</button>
+                <button class="tv-tab-btn ${tvSubTab === "cast" ? "active" : ""}" data-tv-tab="cast">Cast & Screen</button>
+                <button class="tv-tab-btn ${tvSubTab === "gamepad" ? "active" : ""}" data-tv-tab="gamepad">Gamepad</button>
+              </div>`
+            : ""
+        }
       </div>
     `;
 
@@ -800,23 +1050,35 @@ function renderInspector(current: HomeState): string {
             <div>
               <strong>PC Keyboard Control</strong>
               <div style="font-size:11px;opacity:0.85" id="tv-last-key">${
-                lastKeyFeedback || (keyboardControlEnabled ? "Active — arrows, Enter, Esc, Backspace, letters" : "Paused")
+                lastKeyFeedback ||
+                (keyboardControlEnabled
+                  ? `Active (${remoteKeyScheme === "wasd" ? "WASD" : "Arrows"}, Enter, Esc, Backspace)`
+                  : "Paused")
               }</div>
             </div>
-            <button class="pill-btn ${keyboardControlEnabled ? "primary" : ""}" id="toggle-kbd-control" style="padding:5px 11px;font-size:11.5px">
-              ${keyboardControlEnabled ? "ON" : "OFF"}
-            </button>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end">
+              <button class="pill-btn" id="btn-switch-controls" title="Switch TV navigation keys between Arrows and WASD" style="padding:5px 10px;font-size:11.5px">
+                ${remoteKeyScheme === "wasd" ? "Keys: WASD" : "Keys: Arrows"}
+              </button>
+              <button class="pill-btn ${editingControlsMode === "remote" ? "primary" : ""}" data-edit-controls="remote" style="padding:5px 10px;font-size:11.5px">
+                Change Controls
+              </button>
+              <button class="pill-btn ${keyboardControlEnabled ? "primary" : ""}" id="toggle-kbd-control" style="padding:5px 11px;font-size:11.5px">
+                ${keyboardControlEnabled ? "ON" : "OFF"}
+              </button>
+            </div>
           </div>
+          ${editingControlsMode === "remote" ? renderControlsEditor("remote") : ""}
           <div class="kbd-hint-grid">
-            <span><span class="kbd-key">↑↓←→</span> Navigate</span>
-            <span><span class="kbd-key">Enter</span> OK</span>
-            <span><span class="kbd-key">Esc</span> Back</span>
-            <span><span class="kbd-key">Home</span> Home</span>
-            <span><span class="kbd-key">+/-</span> Vol</span>
+            <span><span class="kbd-key">${escapeHtml(formatKeyLabel(controlBindings.remote.UP))}${escapeHtml(formatKeyLabel(controlBindings.remote.DOWN))}${escapeHtml(formatKeyLabel(controlBindings.remote.LEFT))}${escapeHtml(formatKeyLabel(controlBindings.remote.RIGHT))}</span> Navigate</span>
+            <span><span class="kbd-key">${escapeHtml(formatKeyLabel(controlBindings.remote.SELECT))}</span> OK</span>
+            <span><span class="kbd-key">${escapeHtml(formatKeyLabel(controlBindings.remote.BACK))}</span> Back</span>
+            <span><span class="kbd-key">${escapeHtml(formatKeyLabel(controlBindings.remote.HOME))}</span> Home</span>
+            <span><span class="kbd-key">${escapeHtml(formatKeyLabel(controlBindings.remote.VOLUME_UP))}/${escapeHtml(formatKeyLabel(controlBindings.remote.VOLUME_DOWN))}</span> Vol</span>
           </div>
 
           <form class="cast-url-row" id="tv-type-form">
-            <input class="cast-url-input" id="tv-type-input" aria-label="Type text to send to TV" placeholder="Type on TV with your keyboard…" value="${escapeHtml(tvTypeDraft)}" />
+            <input class="cast-url-input" id="tv-type-input" aria-label="Type text to send to TV" placeholder="Ask TV Assistant or paste a URL…" value="${escapeHtml(tvTypeDraft)}" />
             <button type="submit" class="pill-btn primary" style="padding:7px 12px">Send</button>
             <button type="button" class="pill-btn" data-atv-key="DEL" data-host="${escapeHtml(dev.cast.host)}" data-real="${dev.cast.isRealLan}" aria-label="Backspace on TV" title="Backspace on TV" style="padding:7px 10px">⌫</button>
           </form>
@@ -937,8 +1199,14 @@ function renderInspector(current: HomeState): string {
                   : lastKeyFeedback || "Plug in Xbox/PS controller OR use WASD + J/K/U/I"
               }</div>
             </div>
-            <span class="micro-badge">${detectedGamepadName ? "USB/BT" : "KBD"}</span>
+            <div style="display:flex;align-items:center;gap:6px">
+              <button class="pill-btn ${editingControlsMode === "gamepad" ? "primary" : ""}" data-edit-controls="gamepad" style="padding:5px 10px;font-size:11.5px">
+                Change Controls
+              </button>
+              <span class="micro-badge">${detectedGamepadName ? "USB/BT" : "KBD"}</span>
+            </div>
           </div>
+          ${editingControlsMode === "gamepad" ? renderControlsEditor("gamepad") : ""}
 
           <div class="gamepad-shoulders">
             <button class="transport-btn" data-atv-hold="BUTTON_L2" data-host="${escapeHtml(dev.cast.host)}" data-real="${dev.cast.isRealLan}">L2</button>
@@ -980,14 +1248,14 @@ function renderInspector(current: HomeState): string {
           </div>
 
           <div class="kbd-hint-grid">
-            <span><span class="kbd-key">WASD/Arrows</span> Move</span>
-            <span><span class="kbd-key">J/Space</span> A</span>
-            <span><span class="kbd-key">K</span> B</span>
-            <span><span class="kbd-key">U</span> X</span>
-            <span><span class="kbd-key">I</span> Y</span>
-            <span><span class="kbd-key">Q/E</span> L1/R1</span>
-            <span><span class="kbd-key">1/3</span> L2/R2</span>
-            <span><span class="kbd-key">Enter</span> Start</span>
+            <span><span class="kbd-key">${escapeHtml(formatKeyLabel(controlBindings.gamepad.UP))}${escapeHtml(formatKeyLabel(controlBindings.gamepad.LEFT))}${escapeHtml(formatKeyLabel(controlBindings.gamepad.DOWN))}${escapeHtml(formatKeyLabel(controlBindings.gamepad.RIGHT))}</span> Move</span>
+            <span><span class="kbd-key">${escapeHtml(formatKeyLabel(controlBindings.gamepad.BUTTON_A))}</span> A</span>
+            <span><span class="kbd-key">${escapeHtml(formatKeyLabel(controlBindings.gamepad.BUTTON_B))}</span> B</span>
+            <span><span class="kbd-key">${escapeHtml(formatKeyLabel(controlBindings.gamepad.BUTTON_X))}</span> X</span>
+            <span><span class="kbd-key">${escapeHtml(formatKeyLabel(controlBindings.gamepad.BUTTON_Y))}</span> Y</span>
+            <span><span class="kbd-key">${escapeHtml(formatKeyLabel(controlBindings.gamepad.BUTTON_L1))}/${escapeHtml(formatKeyLabel(controlBindings.gamepad.BUTTON_R1))}</span> L1/R1</span>
+            <span><span class="kbd-key">${escapeHtml(formatKeyLabel(controlBindings.gamepad.BUTTON_L2))}/${escapeHtml(formatKeyLabel(controlBindings.gamepad.BUTTON_R2))}</span> L2/R2</span>
+            <span><span class="kbd-key">${escapeHtml(formatKeyLabel(controlBindings.gamepad.BUTTON_START))}</span> Start</span>
           </div>
         </div>
       `;
@@ -995,8 +1263,19 @@ function renderInspector(current: HomeState): string {
 
     controlsHtml = `
       ${connectionBanner}
-      ${hasActiveMedia || tvSubTab === "cast" ? renderNowPlayingCard(dev) : ""}
-      ${tabBody}
+      ${
+        isConnected
+          ? `${hasActiveMedia || tvSubTab === "cast" ? renderNowPlayingCard(dev) : ""}${tabBody}`
+          : `<div class="inspector-card" style="text-align:center;align-items:center;padding:24px 18px">
+              <div style="font-size:15px;font-weight:600">TV Not Connected</div>
+              <div style="font-size:12.5px;color:var(--text-secondary)">
+                Click Pair / Connect to view what's playing and control your TV.
+              </div>
+              <button class="pill-btn primary" data-atv-connect="${escapeHtml(dev.cast.host)}" style="margin-top:4px;padding:8px 18px">
+                ${atvSt.status === "pairing" ? "Pairing…" : "Pair / Connect"}
+              </button>
+            </div>`
+      }
       <div class="inspector-card" style="font-size:11.5px;color:var(--text-secondary);gap:3px">
         <div>Endpoint: <code>${escapeHtml(dev.cast.host)}:${dev.cast.port}</code> • ${dev.cast.isRealLan ? "Live LAN" : "Simulator"}</div>
         ${dev.cast.firmware ? `<div>Eureka Firmware: <code>${escapeHtml(dev.cast.firmware)}</code></div>` : ""}
@@ -1032,6 +1311,7 @@ function renderInspector(current: HomeState): string {
 }
 
 function renderDashboardBody(current: HomeState, favoritesOnly: boolean): string {
+  const activeCount = current.devices.filter(isDeviceActive).length;
   const lightsOn = current.devices.filter((d) => d.kind === "light" && d.light?.on).length;
   const thermo = current.devices.find((d) => d.kind === "thermostat")?.thermostat;
   const unlockedCount = current.devices.filter((d) => d.kind === "lock" && !d.lock?.locked).length;
@@ -1047,6 +1327,13 @@ function renderDashboardBody(current: HomeState, favoritesOnly: boolean): string
         <div class="space-chip-text">
           <span class="space-chip-title">All Spaces</span>
           <span class="space-chip-sub">${current.devices.length} devices</span>
+        </div>
+      </button>
+      <button class="space-chip ${activeOnly ? "selected has-active" : ""}" data-toggle-active-only="1" aria-pressed="${activeOnly}">
+        ${svgIcon(GHS_ICONS.power)}
+        <div class="space-chip-text">
+          <span class="space-chip-title">Active Only</span>
+          <span class="space-chip-sub">${activeCount} active</span>
         </div>
       </button>
       <button class="space-chip lighting ${lightsOn > 0 ? "has-active" : ""} ${spaceFilter === "lighting" ? "selected" : ""}" data-space="lighting">
@@ -1083,6 +1370,7 @@ function renderDashboardBody(current: HomeState, favoritesOnly: boolean): string
   const q = searchQuery.trim().toLowerCase();
   const filtered = current.devices.filter((d) => {
     if (favoritesOnly && !d.favorite) return false;
+    if (activeOnly && !isDeviceActive(d)) return false;
     if (!deviceMatchesSpace(d, spaceFilter)) return false;
     if (q && !`${d.name} ${d.room} ${d.kind}`.toLowerCase().includes(q)) return false;
     return true;
@@ -1095,9 +1383,11 @@ function renderDashboardBody(current: HomeState, favoritesOnly: boolean): string
         <div>
           <h3>No matching devices</h3>
           <p>${
-            favoritesOnly
-              ? "Star any device in the Devices tab or click + Add Device to pin it here."
-              : "Try clearing your search filter or scanning your Wi-Fi network for Cast devices."
+            activeOnly
+              ? "No active devices match the current filters. Turn off Active Only to see inactive or offline devices."
+              : favoritesOnly
+                ? "Star any device in the Devices tab or click + Add Device to pin it here."
+                : "Try clearing your search filter or scanning your Wi-Fi network for Cast devices."
           }</p>
         </div>
       </div>
@@ -1473,6 +1763,13 @@ function bindEvents(): void {
     };
   });
 
+  document.querySelectorAll<HTMLElement>("[data-toggle-active-only]").forEach((chip) => {
+    chip.onclick = () => {
+      activeOnly = !activeOnly;
+      render();
+    };
+  });
+
   const searchBox = document.getElementById("search-box") as HTMLInputElement | null;
   if (searchBox) {
     searchBox.oninput = () => {
@@ -1751,6 +2048,7 @@ function bindEvents(): void {
 
   document.querySelectorAll<HTMLInputElement>("[data-cast-volume]").forEach((slider) => {
     slider.onchange = async () => {
+      slider.blur();
       state = await window.googleHome.sendCastCommand(slider.dataset.castVolume!, {
         type: "SET_VOLUME",
         level: Number(slider.value),
@@ -1814,12 +2112,37 @@ function bindEvents(): void {
   });
 
   document.querySelectorAll<HTMLInputElement>("[data-cast-scrub]").forEach((slider) => {
+    const startScrub = () => {
+      isScrubbingMedia = true;
+    };
+    slider.onpointerdown = startScrub;
+    slider.onmousedown = startScrub;
+    slider.oninput = () => {
+      isScrubbingMedia = true;
+      const val = Number(slider.value);
+      const max = Number(slider.max) || 0;
+      scrubPreviewSec = val;
+      const pct = max > 0 ? Math.max(0, Math.min(100, (val / max) * 100)) : 0;
+      slider.style.setProperty("--progress-pct", `${pct.toFixed(2)}%`);
+      const curEl = document.getElementById("np-cur-time");
+      const remEl = document.getElementById("np-rem-time");
+      if (curEl) curEl.textContent = formatSec(val);
+      if (remEl && max > 0) remEl.textContent = `-${formatSec(Math.max(0, max - val))}`;
+    };
     slider.onchange = async () => {
+      const targetSec = Number(slider.value);
+      isScrubbingMedia = false;
+      scrubPreviewSec = null;
+      slider.blur();
       state = await window.googleHome.sendCastCommand(slider.dataset.castScrub!, {
         type: "SEEK",
-        positionSec: Number(slider.value),
+        positionSec: targetSec,
       });
       render();
+    };
+    slider.onblur = () => {
+      isScrubbingMedia = false;
+      scrubPreviewSec = null;
     };
   });
 
@@ -1877,6 +2200,17 @@ function bindEvents(): void {
       const host = btn.dataset.atvConnect!;
       const ev = await window.googleHome.atvConnect(host);
       atvStatuses.set(host, ev);
+      render();
+    };
+  });
+
+  document.querySelectorAll<HTMLElement>("[data-atv-disconnect]").forEach((btn) => {
+    btn.onclick = async () => {
+      const host = btn.dataset.atvDisconnect!;
+      const ev = await window.googleHome.atvDisconnect(host);
+      atvStatuses.set(host, ev);
+      editingControlsMode = null;
+      listeningControlAction = null;
       render();
     };
   });
@@ -1985,8 +2319,66 @@ function bindEvents(): void {
   document.querySelectorAll<HTMLElement>("[data-tv-tab]").forEach((btn) => {
     btn.onclick = () => {
       tvSubTab = btn.dataset.tvTab as TvSubTab;
+      listeningControlAction = null;
       render();
     };
+  });
+
+  document.querySelectorAll<HTMLElement>("[data-edit-controls]").forEach((btn) => {
+    btn.onclick = () => {
+      const mode = btn.dataset.editControls as ControlsMode;
+      editingControlsMode = editingControlsMode === mode ? null : mode;
+      listeningControlAction = null;
+      render();
+    };
+  });
+
+  document.querySelectorAll<HTMLElement>("[data-rebind-action]").forEach((btn) => {
+    btn.onclick = () => {
+      const action = btn.dataset.rebindAction as AtvKeyName;
+      listeningControlAction = listeningControlAction === action ? null : action;
+      render();
+    };
+  });
+
+  document.getElementById("btn-reset-controls")?.addEventListener("click", () => {
+    if (!editingControlsMode) return;
+    controlBindings[editingControlsMode] =
+      editingControlsMode === "remote"
+        ? { ...DEFAULT_REMOTE_BINDINGS }
+        : { ...DEFAULT_GAMEPAD_BINDINGS };
+    if (editingControlsMode === "remote") remoteKeyScheme = "arrows";
+    saveControlBindings(controlBindings);
+    listeningControlAction = null;
+    lastKeyFeedback = "Reset controls to defaults";
+    render();
+  });
+
+  document.getElementById("btn-close-controls")?.addEventListener("click", () => {
+    editingControlsMode = null;
+    listeningControlAction = null;
+    render();
+  });
+
+  document.getElementById("btn-switch-controls")?.addEventListener("click", () => {
+    remoteKeyScheme = remoteKeyScheme === "arrows" ? "wasd" : "arrows";
+    if (remoteKeyScheme === "wasd") {
+      controlBindings.remote.UP = "w";
+      controlBindings.remote.DOWN = "s";
+      controlBindings.remote.LEFT = "a";
+      controlBindings.remote.RIGHT = "d";
+    } else {
+      controlBindings.remote.UP = "ArrowUp";
+      controlBindings.remote.DOWN = "ArrowDown";
+      controlBindings.remote.LEFT = "ArrowLeft";
+      controlBindings.remote.RIGHT = "ArrowRight";
+    }
+    saveControlBindings(controlBindings);
+    lastKeyFeedback =
+      remoteKeyScheme === "wasd"
+        ? "Switched controls to WASD (arrow keys scroll app)"
+        : "Switched controls to Arrow keys (locked to TV)";
+    render();
   });
 
   document.getElementById("toggle-kbd-control")?.addEventListener("click", () => {
@@ -2144,12 +2536,27 @@ function bindEvents(): void {
       lastKeyFeedback = `Sending "${text}"…`;
       render();
       try {
+        const directUrl = /^https?:\/\//i.test(text);
+
         if (dev.cast.isRealLan) {
-          const ev = await window.googleHome.atvSendText(dev.cast.host, text);
-          atvStatuses.set(dev.cast.host, ev);
-          lastKeyFeedback = ev.status === "error" ? ev.message || "Pair TV first" : `Typed: "${text}"`;
+          if (directUrl) {
+            const ev = await window.googleHome.atvOpenUrl(dev.cast.host, text);
+            atvStatuses.set(dev.cast.host, ev);
+            lastKeyFeedback =
+              ev.status === "error" ? ev.message || "Pair TV first" : `Opened URL: "${text}"`;
+          } else {
+            const res = await window.googleHome.atvVoiceText(dev.cast.host, text);
+            lastKeyFeedback = res.message;
+            if (!res.ok) {
+              atvStatuses.set(dev.cast.host, {
+                host: dev.cast.host,
+                status: "error",
+                message: res.message,
+              });
+            }
+          }
         } else {
-          lastKeyFeedback = `Simulated typing: "${text}"`;
+          lastKeyFeedback = `Simulated TV Assistant: "${text}"`;
           atvStatuses.set(dev.cast.host, {
             host: dev.cast.host,
             status: "connected",
@@ -2255,53 +2662,6 @@ function bindEvents(): void {
   });
 }
 
-const REMOTE_KBD_MAP: Record<string, AtvKeyName> = {
-  ArrowUp: "UP",
-  ArrowDown: "DOWN",
-  ArrowLeft: "LEFT",
-  ArrowRight: "RIGHT",
-  Enter: "SELECT",
-  Escape: "BACK",
-  Backspace: "DEL",
-  Home: "HOME",
-  "+": "VOLUME_UP",
-  "=": "VOLUME_UP",
-  "-": "VOLUME_DOWN",
-};
-
-const GAMEPAD_KBD_MAP: Record<string, AtvKeyName> = {
-  w: "UP",
-  W: "UP",
-  ArrowUp: "UP",
-  s: "DOWN",
-  S: "DOWN",
-  ArrowDown: "DOWN",
-  a: "LEFT",
-  A: "LEFT",
-  ArrowLeft: "LEFT",
-  d: "RIGHT",
-  D: "RIGHT",
-  ArrowRight: "RIGHT",
-  j: "BUTTON_A",
-  J: "BUTTON_A",
-  " ": "BUTTON_A",
-  k: "BUTTON_B",
-  K: "BUTTON_B",
-  u: "BUTTON_X",
-  U: "BUTTON_X",
-  i: "BUTTON_Y",
-  I: "BUTTON_Y",
-  q: "BUTTON_L1",
-  Q: "BUTTON_L1",
-  e: "BUTTON_R1",
-  E: "BUTTON_R1",
-  "1": "BUTTON_L2",
-  "3": "BUTTON_R2",
-  Enter: "BUTTON_START",
-  Tab: "BUTTON_SELECT",
-  Escape: "BACK",
-};
-
 const PHYSICAL_GP_BUTTON_MAP: Array<[number, AtvKeyName]> = [
   [0, "BUTTON_A"],
   [1, "BUTTON_B"],
@@ -2325,49 +2685,85 @@ const PHYSICAL_GP_BUTTON_MAP: Array<[number, AtvKeyName]> = [
 function installGlobalKeyboardAndGamepad(): void {
   const isTypingInInput = (target: EventTarget | null) => {
     const el = target as HTMLElement | null;
-    return Boolean(el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT"));
+    if (!el) return false;
+    if (el.isContentEditable || el.tagName === "TEXTAREA" || el.tagName === "SELECT") return true;
+    if (el.tagName === "INPUT") {
+      const t = ((el as HTMLInputElement).type || "text").toLowerCase();
+      return !["range", "button", "checkbox", "radio", "submit", "reset"].includes(t);
+    }
+    return false;
   };
 
-  window.addEventListener("keydown", (e) => {
-    if (showAddModal || isTypingInInput(e.target)) return;
-    const dev = getSelectedCastDevice();
-    if (!dev) return;
-
-    if (tvSubTab === "gamepad") {
-      const mapped = GAMEPAD_KBD_MAP[e.key];
-      if (!mapped) return;
-      e.preventDefault();
-      if (heldKeyboardKeys.has(mapped)) return;
-      heldKeyboardKeys.add(mapped);
-      void dispatchAtvKey(dev, mapped, "START_LONG");
-      return;
-    }
-
-    if (tvSubTab === "remote" && keyboardControlEnabled) {
-      const mapped = REMOTE_KBD_MAP[e.key];
-      if (mapped) {
+  document.addEventListener(
+    "keydown",
+    (e) => {
+      if (listeningControlAction && editingControlsMode) {
         e.preventDefault();
-        if (!e.repeat) void dispatchAtvKey(dev, mapped, "SHORT");
+        e.stopPropagation();
+        const newKey = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+        const modeMap = controlBindings[editingControlsMode];
+        for (const [act, existingKey] of Object.entries(modeMap) as Array<[AtvKeyName, string | undefined]>) {
+          if (act !== listeningControlAction && existingKey === newKey) {
+            modeMap[act] = undefined;
+          }
+        }
+        modeMap[listeningControlAction] = newKey;
+        saveControlBindings(controlBindings);
+        lastKeyFeedback = `Bound ${CONTROL_ACTION_LABELS[listeningControlAction] ?? listeningControlAction} → ${formatKeyLabel(newKey)}`;
+        listeningControlAction = null;
+        render();
         return;
       }
-      // Printable letters/digits typed directly in Remote Mode go straight to the TV
-      if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        e.preventDefault();
-        if (dev.cast?.isRealLan) {
-          void window.googleHome.atvSendText(dev.cast.host, e.key);
+      if (showAddModal) return;
+      if (isTypingInInput(e.target)) {
+        if (e.key === "Escape" && (e.target as HTMLElement | null)?.id === "tv-type-input") {
+          (e.target as HTMLElement).blur();
         }
-        lastKeyFeedback = `Typed: "${e.key}"`;
-        const el = document.getElementById("tv-last-key");
-        if (el) el.textContent = lastKeyFeedback;
+        return;
       }
-    }
-  });
+      const dev = getSelectedCastDevice();
+      if (!dev || !isCastDeviceConnected(dev)) return;
+
+      if (tvSubTab === "gamepad") {
+        const mapped = buildKeyLookup("gamepad")[e.key];
+        if (!mapped) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (heldKeyboardKeys.has(mapped)) return;
+        heldKeyboardKeys.add(mapped);
+        void dispatchAtvKey(dev, mapped, "START_LONG");
+        return;
+      }
+
+      if (keyboardControlEnabled) {
+        const mapped = buildKeyLookup("remote")[e.key];
+        if (mapped) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (!e.repeat) void dispatchAtvKey(dev, mapped, "SHORT");
+          return;
+        }
+        // Printable letters/digits typed directly in Remote Mode go straight to the TV
+        if (tvSubTab === "remote" && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          e.preventDefault();
+          if (dev.cast?.isRealLan) {
+            void window.googleHome.atvSendText(dev.cast.host, e.key);
+          }
+          lastKeyFeedback = `Typed: "${e.key}"`;
+          const el = document.getElementById("tv-last-key");
+          if (el) el.textContent = lastKeyFeedback;
+        }
+      }
+    },
+    { capture: true, passive: false },
+  );
 
   window.addEventListener("keyup", (e) => {
     if (tvSubTab !== "gamepad") return;
     const dev = getSelectedCastDevice();
-    const mapped = GAMEPAD_KBD_MAP[e.key];
-    if (!dev || !mapped || !heldKeyboardKeys.has(mapped)) return;
+    if (!dev || !isCastDeviceConnected(dev)) return;
+    const mapped = buildKeyLookup("gamepad")[e.key];
+    if (!mapped || !heldKeyboardKeys.has(mapped)) return;
     heldKeyboardKeys.delete(mapped);
     void dispatchAtvKey(dev, mapped, "END_LONG");
   });
@@ -2383,7 +2779,7 @@ function installGlobalKeyboardAndGamepad(): void {
     }
 
     const dev = tvSubTab === "gamepad" ? getSelectedCastDevice() : null;
-    if (pad && dev) {
+    if (pad && dev && isCastDeviceConnected(dev)) {
       const activeNow = new Set<AtvKeyName>();
       for (const [idx, keyName] of PHYSICAL_GP_BUTTON_MAP) {
         if (pad.buttons[idx]?.pressed) activeNow.add(keyName);
@@ -2413,12 +2809,36 @@ function installGlobalKeyboardAndGamepad(): void {
   requestAnimationFrame(pollGamepads);
 }
 
+function didSelectedCastMediaChange(prev: HomeState | null, next: HomeState): boolean {
+  if (!prev || !selectedDeviceId) return false;
+  const prevCast = prev.devices.find((d) => d.id === selectedDeviceId)?.cast;
+  const nextCast = next.devices.find((d) => d.id === selectedDeviceId)?.cast;
+  if (!prevCast || !nextCast) return false;
+  return (
+    prevCast.mediaTitle !== nextCast.mediaTitle ||
+    prevCast.mediaVideoId !== nextCast.mediaVideoId ||
+    prevCast.duration !== nextCast.duration
+  );
+}
+
 async function boot(): Promise<void> {
   installGlobalKeyboardAndGamepad();
   state = await window.googleHome.getState();
   const firstLanCast = state.devices.find((d) => d.kind === "cast" && d.cast?.isRealLan);
   if (firstLanCast) selectedDeviceId = firstLanCast.id;
+  for (const d of state.devices) {
+    if (d.kind === "cast" && d.cast?.isRealLan) {
+      void window.googleHome.atvGetStatus(d.cast.host).then((ev) => {
+        atvStatuses.set(ev.host, ev);
+        render();
+      });
+    }
+  }
   window.googleHome.onStateUpdated((pushed) => {
+    if (didSelectedCastMediaChange(state, pushed)) {
+      isScrubbingMedia = false;
+      scrubPreviewSec = null;
+    }
     state = pushed;
     render();
   });
@@ -2426,32 +2846,49 @@ async function boot(): Promise<void> {
     atvStatuses.set(ev.host, ev);
     render();
   });
-  // Smooth 1s local elapsed-time tick + 6s live CastV2 Now Playing sync for selected LAN TV
+  // Smooth 250ms local elapsed-time tick + 3s live CastV2 Now Playing sync for selected LAN TV
   window.setInterval(() => {
+    if (isScrubbingMedia) return;
     const dev = getSelectedCastDevice();
-    if (!dev?.cast || dev.cast.playerState !== "PLAYING") return;
+    if (!dev?.cast || !isCastDeviceConnected(dev) || dev.cast.playerState !== "PLAYING") return;
     const curEl = document.getElementById("np-cur-time");
+    const remEl = document.getElementById("np-rem-time");
     const scrubEl = document.getElementById("np-scrub") as HTMLInputElement | null;
-    if (curEl || scrubEl) {
+    if (curEl || remEl || scrubEl) {
       const sec = getEffectiveMediaSec(dev.cast);
+      const dur = typeof dev.cast.duration === "number" && dev.cast.duration > 0 ? dev.cast.duration : 0;
       if (curEl) curEl.textContent = formatSec(sec);
-      if (scrubEl && document.activeElement !== scrubEl) scrubEl.value = String(Math.round(sec));
+      if (remEl && dur > 0) remEl.textContent = `-${formatSec(Math.max(0, dur - sec))}`;
+      if (scrubEl && document.activeElement !== scrubEl) {
+        scrubEl.value = String(Math.round(sec));
+        if (dur > 0) {
+          const pct = Math.max(0, Math.min(100, (sec / dur) * 100));
+          scrubEl.style.setProperty("--progress-pct", `${pct.toFixed(2)}%`);
+        }
+      }
     }
-  }, 1000);
+  }, 250);
 
   window.setInterval(() => {
+    if (isScrubbingMedia) return;
     const dev = getSelectedCastDevice();
-    if (!dev?.cast?.isRealLan || document.hidden) return;
+    if (!dev?.cast?.isRealLan || !isCastDeviceConnected(dev) || document.hidden) return;
     const activeTag = document.activeElement?.tagName;
     if (activeTag === "INPUT" || activeTag === "TEXTAREA") return;
     void window.googleHome
       .sendCastCommand(dev.id, { type: "REFRESH" })
       .then((next) => {
-        state = next;
-        render();
+        if (didSelectedCastMediaChange(state, next)) {
+          isScrubbingMedia = false;
+          scrubPreviewSec = null;
+        }
+        if (!isScrubbingMedia) {
+          state = next;
+          render();
+        }
       })
       .catch(() => {});
-  }, 6000);
+  }, 3000);
 
   render();
 }

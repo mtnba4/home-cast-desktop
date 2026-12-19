@@ -5,12 +5,18 @@ import type {
   AtvKeyDirection,
   AtvKeyName,
   CastCommandPayload,
+  CastState,
   HomeDevice,
   NewDeviceInput,
   ScreenSourceInfo,
   ThemeMode,
 } from "../shared/types";
-import { executeAssistantCommand, listenWithWindowsMic, speakWithWindowsTts } from "./assistant";
+import {
+  executeAssistantCommand,
+  listenWithWindowsMic,
+  speakWithWindowsTts,
+  synthesizeTextTo8kPcm,
+} from "./assistant";
 import { AtvRemoteManager } from "./atvRemote";
 import {
   discoverLanCastDevices,
@@ -30,6 +36,20 @@ let cloudWindow: BrowserWindow | null = null;
 let store: HomeStore;
 let atvRemote: AtvRemoteManager;
 const mediaServer = new LocalMediaServer();
+
+function makeDisconnectedCastPatch() {
+  return {
+    playerState: "IDLE" as const,
+    statusText: "Not connected",
+    currentTime: undefined,
+    duration: undefined,
+    mediaUpdatedAt: undefined,
+    mediaTitle: undefined,
+    mediaSubtitle: undefined,
+    mediaThumbUrl: undefined,
+    mediaVideoId: undefined,
+  };
+}
 
 function getTitleBarColors(theme: ThemeMode) {
   return theme === "dark"
@@ -62,15 +82,19 @@ async function performLanScan(): Promise<ReturnType<HomeStore["getState"]>> {
 
   const enriched = await Promise.all(
     [...byHost.values()].map(async (rec) => {
+      const connected = atvRemote?.isConnected(rec.host) ?? false;
       const [eureka, livePatch] = await Promise.all([
         fetchEurekaInfo(rec.host),
-        sendCastV2Command(rec.host, rec.port, { type: "REFRESH" }).catch(() => undefined),
+        connected
+          ? sendCastV2Command(rec.host, rec.port, { type: "REFRESH" }).catch(() => undefined)
+          : Promise.resolve(makeDisconnectedCastPatch()),
       ]);
       return {
         ...rec,
         friendlyName: eureka.name || rec.friendlyName,
+        statusText: connected ? rec.statusText : "Not connected",
         firmware: eureka.firmware,
-        livePatch,
+        livePatch: connected ? livePatch : makeDisconnectedCastPatch(),
       };
     }),
   );
@@ -210,6 +234,22 @@ app.whenReady().then(() => {
   store = new HomeStore(path.join(app.getPath("userData"), "home-state.json"));
   atvRemote = new AtvRemoteManager(path.join(app.getPath("userData"), "atv-certs.json"), (ev) => {
     mainWindow?.webContents.send("atv:status-pushed", ev);
+    const matching = store
+      .getState()
+      .devices.find((d) => d.kind === "cast" && d.cast?.isRealLan && d.cast.host === ev.host);
+    if (!matching?.cast) return;
+    if (ev.status === "connected") {
+      setTimeout(() => {
+        void runCastCommandInternal(matching.id, { type: "REFRESH" }).then((nextState) => {
+          mainWindow?.webContents.send("home:state-pushed", nextState);
+        });
+      }, 0);
+    } else if (ev.status === "disconnected" || ev.status === "error") {
+      const nextState = store.updateDevice(matching.id, {
+        cast: { ...matching.cast, ...makeDisconnectedCastPatch() },
+      });
+      mainWindow?.webContents.send("home:state-pushed", nextState);
+    }
   });
 
   ipcMain.handle("home:get-state", () => store.getState());
@@ -244,6 +284,17 @@ app.whenReady().then(() => {
     const dev = store.getDevice(deviceId);
     if (!dev?.cast) return store.getState();
 
+    if (dev.cast.isRealLan && !atvRemote.isConnected(dev.cast.host)) {
+      return store.updateDevice(deviceId, {
+        online: true,
+        cast: {
+          ...dev.cast,
+          ...makeDisconnectedCastPatch(),
+          statusText: "Not connected — click Pair / Connect",
+        },
+      });
+    }
+
     // Play any YouTube video URL/ID directly on Android TV + fetch oEmbed title/channel/thumbnail
     if (command.type === "PLAY_YOUTUBE") {
       const videoId = extractYouTubeVideoId(command.url);
@@ -271,6 +322,7 @@ app.whenReady().then(() => {
             mediaVideoId: videoId,
             playerState: "PLAYING",
             currentTime: 0,
+            duration: undefined,
             mediaUpdatedAt: Date.now(),
           },
         },
@@ -286,7 +338,7 @@ app.whenReady().then(() => {
           command,
           dev.cast.playerState,
         );
-        // If YouTube is running natively without a Cast media session, also mirror Play/Next/Prev via ATV remote
+        // If YouTube is running natively without a Cast media session, also mirror Play/Next/Prev/Seek via ATV remote
         if (
           (command.type === "MEDIA_TOGGLE" || command.type === "NEXT" || command.type === "PREV") &&
           !patch.mediaUpdatedAt
@@ -298,10 +350,30 @@ app.whenReady().then(() => {
                 ? "MEDIA_PREV"
                 : "PLAY_PAUSE";
           await atvRemote.sendKey(dev.cast.host, atvKey, "SHORT");
+        } else if (
+          command.type === "SEEK" &&
+          !patch.mediaUpdatedAt &&
+          typeof command.deltaSec === "number" &&
+          command.deltaSec !== 0
+        ) {
+          await atvRemote.sendKey(dev.cast.host, command.deltaSec < 0 ? "LEFT" : "RIGHT", "SHORT");
         }
+        const finalPatch: Partial<CastState> =
+          command.type === "STOP" || command.type === "LAUNCH_APP"
+            ? {
+                currentTime: undefined,
+                duration: undefined,
+                mediaUpdatedAt: undefined,
+                mediaTitle: undefined,
+                mediaSubtitle: undefined,
+                mediaThumbUrl: undefined,
+                mediaVideoId: undefined,
+                ...patch,
+              }
+            : patch;
         return store.updateDevice(
           deviceId,
-          { online: true, cast: { ...dev.cast, ...patch } },
+          { online: true, cast: { ...dev.cast, ...finalPatch } },
           command.type === "REFRESH" ? undefined : `Cast ${command.type}`,
         );
       } catch (err) {
@@ -315,6 +387,16 @@ app.whenReady().then(() => {
     }
 
     // Simulated Cast device response
+    const getSimCurrentTime = (c: CastState): number => {
+      const base = c.currentTime ?? 0;
+      const elapsed =
+        c.playerState === "PLAYING" && c.mediaUpdatedAt
+          ? Math.max(0, (Date.now() - c.mediaUpdatedAt) / 1000)
+          : 0;
+      const next = base + elapsed;
+      return typeof c.duration === "number" && c.duration > 0 ? Math.min(c.duration, next) : next;
+    };
+
     const nextCast = { ...dev.cast };
     let msg = "";
     if (command.type === "SET_VOLUME") {
@@ -325,14 +407,21 @@ app.whenReady().then(() => {
       nextCast.muted = command.muted;
       msg = command.muted ? "Muted audio" : "Unmuted audio";
     } else if (command.type === "MEDIA_TOGGLE") {
+      nextCast.currentTime = getSimCurrentTime(nextCast);
       nextCast.playerState = nextCast.playerState === "PLAYING" ? "PAUSED" : "PLAYING";
+      nextCast.mediaUpdatedAt = Date.now();
       msg = nextCast.playerState === "PLAYING" ? "Resumed playback" : "Paused playback";
     } else if (command.type === "SEEK") {
-      const cur = nextCast.currentTime ?? 30;
-      nextCast.currentTime =
+      const cur = getSimCurrentTime(nextCast);
+      let target =
         typeof command.positionSec === "number"
           ? Math.max(0, command.positionSec)
           : Math.max(0, cur + (command.deltaSec ?? 0));
+      if (typeof nextCast.duration === "number" && nextCast.duration > 0) {
+        target = Math.min(nextCast.duration, target);
+      }
+      nextCast.currentTime = target;
+      nextCast.mediaUpdatedAt = Date.now();
       msg = `Seeked to ${Math.round(nextCast.currentTime)}s`;
     } else if (command.type === "CAST_URL") {
       nextCast.appName = "Default Media Receiver";
@@ -340,6 +429,7 @@ app.whenReady().then(() => {
       nextCast.playerState = "PLAYING";
       nextCast.currentTime = 0;
       nextCast.duration = 240;
+      nextCast.mediaUpdatedAt = Date.now();
       msg = `Casting ${nextCast.statusText}`;
     } else if (command.type === "LAUNCH_APP") {
       nextCast.appName = command.appName || command.appId;
@@ -352,6 +442,7 @@ app.whenReady().then(() => {
       nextCast.statusText = "Ready to cast";
       nextCast.currentTime = undefined;
       nextCast.duration = undefined;
+      nextCast.mediaUpdatedAt = undefined;
       msg = "Stopped casting";
     }
     return store.updateDevice(deviceId, { cast: nextCast }, msg || undefined);
@@ -365,6 +456,11 @@ app.whenReady().then(() => {
   ipcMain.handle("home:cast-local-file", async (_e, deviceId: string) => {
     const dev = store.getDevice(deviceId);
     if (!dev?.cast || !mainWindow) return store.getState();
+    if (dev.cast.isRealLan && !atvRemote.isConnected(dev.cast.host)) {
+      return store.updateDevice(deviceId, {
+        cast: { ...dev.cast, statusText: "Connect to TV first to cast files" },
+      });
+    }
     const picked = await dialog.showOpenDialog(mainWindow, {
       title: `Cast local media to ${dev.name}`,
       properties: ["openFile"],
@@ -413,6 +509,7 @@ app.whenReady().then(() => {
           playerState: "PLAYING",
           currentTime: 0,
           duration: 180,
+          mediaUpdatedAt: Date.now(),
         },
       },
       `Casting local file: ${served.title}`,
@@ -600,7 +697,31 @@ app.whenReady().then(() => {
     }
   });
 
+  const clearCastMediaForHost = (host: string): void => {
+    const dev = store.getState().devices.find((d) => d.kind === "cast" && d.cast?.host === host);
+    if (!dev?.cast) return;
+    const nextState = store.updateDevice(dev.id, {
+      cast: {
+        ...dev.cast,
+        currentTime: undefined,
+        duration: undefined,
+        mediaUpdatedAt: undefined,
+        mediaTitle: undefined,
+        mediaSubtitle: undefined,
+        mediaThumbUrl: undefined,
+        mediaVideoId: undefined,
+      },
+    });
+    mainWindow?.webContents.send("home:state-pushed", nextState);
+    setTimeout(() => {
+      void runCastCommandInternal(dev.id, { type: "REFRESH" }).then((refreshed) => {
+        mainWindow?.webContents.send("home:state-pushed", refreshed);
+      });
+    }, 2500);
+  };
+
   ipcMain.handle("atv:connect", (_e, host: string) => atvRemote.connect(host));
+  ipcMain.handle("atv:disconnect", (_e, host: string) => atvRemote.disconnect(host));
   ipcMain.handle("atv:submit-pin", (_e, host: string, pin: string) => atvRemote.submitPin(host, pin));
   ipcMain.handle("atv:send-key", (_e, host: string, key: AtvKeyName, direction?: AtvKeyDirection) =>
     atvRemote.sendKey(host, key, direction),
@@ -609,13 +730,35 @@ app.whenReady().then(() => {
     atvRemote.sendText(host, text),
   );
   ipcMain.handle("atv:status", (_e, host: string) => atvRemote.getStatus(host));
-  ipcMain.handle("atv:open-url", (_e, host: string, url: string) => atvRemote.sendAppLink(host, url));
+  ipcMain.handle("atv:open-url", async (_e, host: string, url: string) => {
+    const res = await atvRemote.sendAppLink(host, url);
+    clearCastMediaForHost(host);
+    return res;
+  });
   ipcMain.handle("atv:voice-start", (_e, host: string) => atvRemote.startVoiceSession(host));
   ipcMain.on("atv:voice-pcm", (_e, host: string, pcm: Uint8Array) =>
     atvRemote.pushVoicePcm(host, Buffer.from(pcm)),
   );
   ipcMain.handle("atv:voice-stop", (_e, host: string) => {
     atvRemote.endVoiceSession(host);
+  });
+  ipcMain.handle("atv:voice-text", async (_e, host: string, text: string) => {
+    const pcm = await synthesizeTextTo8kPcm(text);
+    if (pcm.length === 0) {
+      return { ok: false, message: "Could not synthesize speech for text" };
+    }
+    const started = await atvRemote.startVoiceSession(host);
+    if (!started.ok) {
+      return { ok: false, message: started.message };
+    }
+    for (let offset = 0; offset < pcm.length; offset += 8192) {
+      atvRemote.pushVoicePcm(host, pcm.subarray(offset, offset + 8192));
+      await new Promise((r) => setTimeout(r, 60));
+    }
+    await new Promise((r) => setTimeout(r, 120));
+    atvRemote.endVoiceSession(host);
+    clearCastMediaForHost(host);
+    return { ok: true, message: `Sent to TV Assistant: "${text}"` };
   });
 
   createMainWindow();

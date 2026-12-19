@@ -39,6 +39,69 @@ export function speakWithWindowsTts(text: string): void {
   } catch {}
 }
 
+/** Synthesize text to 8kHz 16-bit signed LE mono PCM via Windows SAPI TTS (in-memory, silent). */
+export function synthesizeTextTo8kPcm(text: string): Promise<Buffer> {
+  const clean = text.trim().slice(0, 220);
+  if (!clean) return Promise.resolve(Buffer.alloc(0));
+  return new Promise((resolve) => {
+    const psScript = `
+Add-Type -AssemblyName System.Speech
+$s = New-Object System.Speech.Synthesis.SpeechSynthesizer
+$ms = New-Object System.IO.MemoryStream
+try {
+  $fmt = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(8000, [System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen, [System.Speech.AudioFormat.AudioChannel]::Mono)
+  $s.SetOutputToAudioStream($ms, $fmt)
+  $s.Rate = 0
+  $s.Speak($env:GH_TTS_TEXT)
+  [Convert]::ToBase64String($ms.ToArray())
+} finally {
+  $s.Dispose()
+  $ms.Dispose()
+}
+`;
+    const child = spawn(
+      "powershell.exe",
+      ["-NoProfile", "-NonInteractive", "-Command", psScript],
+      {
+        stdio: ["ignore", "pipe", "pipe"],
+        windowsHide: true,
+        env: { ...process.env, GH_TTS_TEXT: clean },
+      },
+    );
+    let out = "";
+    let settled = false;
+    const finish = (buf: Buffer) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(watchdog);
+      resolve(buf);
+    };
+    const watchdog = setTimeout(() => {
+      try {
+        child.kill();
+      } catch {}
+      finish(Buffer.alloc(0));
+    }, 8000);
+
+    child.stdout.on("data", (chunk: Buffer) => {
+      out += chunk.toString("utf8");
+    });
+    child.on("error", () => finish(Buffer.alloc(0)));
+    child.on("close", () => {
+      const b64 = out.trim();
+      if (!b64) return finish(Buffer.alloc(0));
+      try {
+        const speechPcm = Buffer.from(b64, "base64");
+        if (speechPcm.length === 0) return finish(Buffer.alloc(0));
+        // Wrap with 250ms leading silence and 400ms trailing silence at 8kHz 16-bit mono (16000 B/s)
+        finish(Buffer.concat([Buffer.alloc(4000), speechPcm, Buffer.alloc(6400)]));
+      } catch {
+        finish(Buffer.alloc(0));
+      }
+    });
+  });
+}
+
 /** Capture one spoken phrase from the default Windows microphone using Wait-Event (pumps events cleanly). */
 export function listenWithWindowsMic(timeoutSec = 6): Promise<string> {
   return new Promise((resolve, reject) => {
